@@ -666,6 +666,20 @@ fn capture_image(state: State<AppState>) -> Result<Response, String> {
 }
 
 /// 截图完成：请求体是标注好的 PNG；头 `x-action` 是 copy / save / ocr。
+/// 截图时的窗口位置和光标位置（相对截下的那块显示器），用来像 Mac 版一样"按窗口选"。
+#[derive(Serialize)]
+struct CaptureLayout {
+    windows: Vec<[i32; 4]>,
+    cursor: [i32; 2],
+}
+
+#[tauri::command]
+fn capture_layout(state: State<AppState>) -> Result<CaptureLayout, String> {
+    let guard = state.capture.lock().unwrap();
+    let shot = guard.as_ref().ok_or("没有截图")?;
+    Ok(CaptureLayout { windows: shot.windows.clone(), cursor: shot.cursor })
+}
+
 #[tauri::command]
 fn capture_finish(app: AppHandle, state: State<AppState>, request: Request) -> Result<Option<String>, String> {
     let tauri::ipc::InvokeBody::Raw(png) = request.body() else { return Err("没有图片".into()) };
@@ -855,6 +869,7 @@ pub fn run() {
             clipboard_delete,
             clipboard_clear,
             capture_image,
+            capture_layout,
             capture_finish,
             capture_cancel,
             open_window,

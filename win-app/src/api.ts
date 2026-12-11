@@ -153,6 +153,8 @@ export const api = {
   captureFinish: (png: Uint8Array, action: "copy" | "save" | "ocr") =>
     invoke<string | null>("capture_finish", png, { headers: { "x-action": action } }),
   captureCancel: () => invoke<void>("capture_cancel"),
+  /** 截图时屏幕上的窗口（x, y, 宽, 高，截图像素，从最上层到最下层）和光标位置。 */
+  captureLayout: () => invoke<{ windows: [number, number, number, number][]; cursor: [number, number] }>("capture_layout"),
 
   openWindow: (name: "history" | "settings" | "clipboard") => invoke<void>("open_window", { name }),
   translateText: (text: string) => invoke<void>("translate_text", { text }),

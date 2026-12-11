@@ -17,7 +17,7 @@ type Shape =
 const win = getCurrentWindow();
 const canvas = el("canvas", "capture-canvas");
 const ctx = canvas.getContext("2d")!;
-const hint = el("div", "capture-hint", t("拖动选择截图区域 · Esc 取消"));
+const hint = el("div", "capture-hint", t("点击选择窗口，或拖动选择区域 · Esc 取消"));
 const sizeTag = el("div", "size-tag");
 const toolbar = el("div", "toolbar");
 document.getElementById("app")!.append(canvas, hint, sizeTag, toolbar);
@@ -25,8 +25,13 @@ document.getElementById("app")!.append(canvas, hint, sizeTag, toolbar);
 let shot: ImageBitmap;
 /** 图片像素 / 界面像素。 */
 let k = 1;
-let region: { x: number; y: number; w: number; h: number } | null = null;
+type Rect = { x: number; y: number; w: number; h: number };
+let region: Rect | null = null;
 let selecting: Pt | null = null;
+/** 截图时屏幕上的窗口（从最上层到最下层）；还没选区时，鼠标下的窗口高亮，点一下就选它（和 Mac 版一样）。 */
+let windowRects: Rect[] = [];
+let hover: Rect | null = null;
+let lastPointer: Pt | null = null;
 let tool: Tool = "rect";
 let color = "#ef4444";
 let stroke = 1; // 0 细 1 中 2 粗
@@ -42,6 +47,26 @@ const COLORS = ["#ef4444", "#f59e0b", "#22c55e", "#3b82f6", "#ffffff", "#111111"
 
 function toImage(e: MouseEvent): Pt {
   return { x: e.clientX * k, y: e.clientY * k };
+}
+
+/** 鼠标下最上层的窗口；桌面空白处就是整个屏幕。 */
+function windowAt(p: Pt): Rect {
+  return (
+    windowRects.find((r) => p.x >= r.x && p.y >= r.y && p.x < r.x + r.w && p.y < r.y + r.h) ??
+    { x: 0, y: 0, w: shot.width, h: shot.height }
+  );
+}
+
+const sameRect = (a: Rect | null, b: Rect | null) => a === b || (!!a && !!b && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h);
+
+function updateHover(p: Pt) {
+  lastPointer = p;
+  if (region || selecting) return;
+  const next = windowAt(p);
+  if (!sameRect(next, hover)) {
+    hover = next;
+    redraw();
+  }
 }
 
 /** 马赛克用的低分辨率版本（整张图缩小再放大）。 */
@@ -134,23 +159,28 @@ function redraw() {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.drawImage(shot, 0, 0);
   ctx.fillStyle = "rgba(0,0,0,0.4)";
-  if (!region) {
+  // 已经选好（或正在拖）的区域优先；还在挑的时候画鼠标下的窗口（按下还没拖动时也保持高亮，不闪）
+  const r = region ?? hover;
+  if (!r) {
     ctx.fillRect(0, 0, canvas.width, canvas.height);
+    sizeTag.hidden = true;
     return;
   }
-  const r = region;
+  sizeTag.hidden = false;
   // 选区外变暗
   ctx.fillRect(0, 0, canvas.width, r.y);
   ctx.fillRect(0, r.y + r.h, canvas.width, canvas.height - r.y - r.h);
   ctx.fillRect(0, r.y, r.x, r.h);
   ctx.fillRect(r.x + r.w, r.y, canvas.width - r.x - r.w, r.h);
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(r.x, r.y, r.w, r.h);
-  ctx.clip();
-  for (const s of shapes) drawShape(ctx, s);
-  if (drawing) drawShape(ctx, drawing);
-  ctx.restore();
+  if (region) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(r.x, r.y, r.w, r.h);
+    ctx.clip();
+    for (const s of shapes) drawShape(ctx, s);
+    if (drawing) drawShape(ctx, drawing);
+    ctx.restore();
+  }
   ctx.strokeStyle = "#3b82f6";
   ctx.lineWidth = 1.5 * k;
   ctx.strokeRect(r.x, r.y, r.w, r.h);
@@ -295,6 +325,7 @@ canvas.onmousedown = (e) => {
     selecting = p;
     toolbar.hidden = true;
     hint.hidden = true;
+    redraw();
     return;
   }
   if (!inside(p)) return;
@@ -309,7 +340,10 @@ canvas.onmousedown = (e) => {
 
 canvas.onmousemove = (e) => {
   const p = toImage(e);
+  updateHover(p);
   if (selecting) {
+    // 移动不到 4 像素算"点击"，还没开始拖
+    if (Math.abs(p.x - selecting.x) < 4 && Math.abs(p.y - selecting.y) < 4 && !region) return;
     region = { x: Math.min(selecting.x, p.x), y: Math.min(selecting.y, p.y), w: Math.abs(p.x - selecting.x), h: Math.abs(p.y - selecting.y) };
     redraw();
     return;
@@ -323,11 +357,12 @@ canvas.onmousemove = (e) => {
 
 window.onmouseup = () => {
   if (selecting) {
+    const start = selecting;
     selecting = null;
-    if (!region || region.w < 4 || region.h < 4) {
-      region = null;
-      hint.hidden = false;
-    } else buildToolbar();
+    // 没拖动（或拖得太小）：选中鼠标下的窗口
+    if (!region || region.w < 4 || region.h < 4) region = windowAt(start);
+    hover = null;
+    buildToolbar();
     redraw();
     return;
   }
@@ -346,6 +381,7 @@ canvas.oncontextmenu = (e) => {
     region = null;
     toolbar.hidden = true;
     hint.hidden = false;
+    hover = lastPointer ? windowAt(lastPointer) : null;
     redraw();
   } else if (!region) void cancel();
 };
@@ -367,6 +403,15 @@ async function main() {
   canvas.width = shot.width;
   canvas.height = shot.height;
   k = shot.width / innerWidth;
+  try {
+    const layout = await api.captureLayout();
+    windowRects = layout.windows.map(([x, y, w, h]) => ({ x, y, w, h }));
+    // 一打开就高亮光标下的窗口，不用先动鼠标
+    lastPointer = { x: layout.cursor[0], y: layout.cursor[1] };
+    hover = windowAt(lastPointer);
+  } catch {
+    windowRects = [];
+  }
   redraw();
   await win.show();
   await win.setFocus();

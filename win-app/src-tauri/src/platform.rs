@@ -16,6 +16,51 @@ pub struct Shot {
     pub height: u32,
     pub scale: f32,
     pub png: Vec<u8>,
+    /// 这块显示器上的窗口（x, y, 宽, 高；相对显示器左上角的物理像素，和截图像素一致），从最上层到最下层。
+    pub windows: Vec<[i32; 4]>,
+    /// 截图时光标的位置（同样相对显示器）。
+    pub cursor: [i32; 2],
+}
+
+/// 一个窗口在屏幕上的位置（物理像素）。
+pub struct RawWindow {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+    pub minimized: bool,
+}
+
+/// 把屏幕上的窗口换算成"这块显示器里的矩形"：去掉最小化的，裁到显示器范围内，太小的（不到 8 像素）不要。
+/// 保持原来的前后顺序（第一个在最上层），截图时鼠标下面第一个包含它的就是要选的窗口。
+pub fn windows_on_monitor(raw: &[RawWindow], mx: i32, my: i32, mw: u32, mh: u32) -> Vec<[i32; 4]> {
+    let (mw, mh) = (mw as i32, mh as i32);
+    raw.iter()
+        .filter(|w| !w.minimized)
+        .filter_map(|w| {
+            let left = (w.x - mx).max(0);
+            let top = (w.y - my).max(0);
+            let right = (w.x - mx + w.width as i32).min(mw);
+            let bottom = (w.y - my + w.height as i32).min(mh);
+            (right - left >= 8 && bottom - top >= 8).then_some([left, top, right - left, bottom - top])
+        })
+        .collect()
+}
+
+/// 屏幕上所有可见窗口，从最上层到最下层（xcap 按 EnumWindows 的顺序枚举，已跳过隐藏、最小化到"云"里的和桌面背景）。
+fn screen_windows() -> Vec<RawWindow> {
+    let Ok(all) = xcap::Window::all() else { return vec![] };
+    all.iter()
+        .filter_map(|w| {
+            Some(RawWindow {
+                x: w.x().ok()?,
+                y: w.y().ok()?,
+                width: w.width().ok()?,
+                height: w.height().ok()?,
+                minimized: w.is_minimized().unwrap_or(false),
+            })
+        })
+        .collect()
 }
 
 /// 截下光标所在的那块显示器。
@@ -30,13 +75,17 @@ pub fn capture_monitor_at_cursor() -> Result<Shot, String> {
     let (w, h) = (image.width(), image.height());
     let mut png = std::io::Cursor::new(Vec::new());
     image.write_to(&mut png, image::ImageFormat::Png).map_err(|e| e.to_string())?;
+    let x = monitor.x().map_err(|e| e.to_string())?;
+    let y = monitor.y().map_err(|e| e.to_string())?;
     Ok(Shot {
-        x: monitor.x().map_err(|e| e.to_string())?,
-        y: monitor.y().map_err(|e| e.to_string())?,
+        x,
+        y,
         width: w,
         height: h,
         scale: monitor.scale_factor().map_err(|e| e.to_string())?,
         png: png.into_inner(),
+        windows: windows_on_monitor(&screen_windows(), x, y, w, h),
+        cursor: [cx - x, cy - y],
     })
 }
 
@@ -154,4 +203,30 @@ pub fn ocr_png(png: &[u8]) -> Result<String, String> {
 #[cfg(not(windows))]
 pub fn ocr_png(_png: &[u8]) -> Result<String, String> {
     Err("文字识别只在 Windows 版里提供".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn w(x: i32, y: i32, width: u32, height: u32) -> RawWindow {
+        RawWindow { x, y, width, height, minimized: false }
+    }
+
+    #[test]
+    fn windows_relative_to_monitor() {
+        // 第二块显示器在 (1920, 0)，大小 1920×1080
+        let raw = [
+            w(2000, 100, 800, 600),                              // 完全在里面
+            w(1800, -20, 400, 300),                              // 跨两块屏：裁掉左边和上边
+            w(100, 100, 500, 500),                               // 在第一块屏上：不要
+            w(3830, 500, 100, 100),                              // 只露出 10 像素宽
+            w(3835, 500, 100, 100),                              // 只露出 5 像素：太小
+            RawWindow { minimized: true, ..w(2000, 100, 800, 600) }, // 最小化的不要
+        ];
+        assert_eq!(
+            windows_on_monitor(&raw, 1920, 0, 1920, 1080),
+            vec![[80, 100, 800, 600], [0, 0, 280, 280], [1910, 500, 10, 100]]
+        );
+    }
 }
