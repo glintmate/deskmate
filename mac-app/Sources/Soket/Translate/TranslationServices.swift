@@ -184,13 +184,29 @@ final class SpeechPlayer {
         }
     }
 
-    /// 同一地区里挑音质最好的非"趣味"语音（高级 > 增强 > 默认）。
+    /// 同一地区里挑最自然的语音：先比音质（高级 > 增强 > 默认），同音质再比语音家族。
+    /// 只装了默认语音的 Mac 上，Eloquence（Eddy、Grandpa…）和老式语音（Fred、Ralph…）
+    /// 与 Samantha 同为"默认"音质，系统列表的顺序又不固定，不比家族就可能挑到它们，读起来很怪。
     static func bestVoice(for language: String) -> AVSpeechSynthesisVoice? {
         let base = TranslateLanguage.base(language)
-        let all = AVSpeechSynthesisVoice.speechVoices().filter { !$0.voiceTraits.contains(.isNoveltyVoice) }
+        let all = AVSpeechSynthesisVoice.speechVoices().filter {
+            !$0.voiceTraits.contains(.isNoveltyVoice) && !$0.voiceTraits.contains(.isPersonalVoice)
+        }
         let exact = all.filter { $0.language == language }
         let candidates = exact.isEmpty ? all.filter { $0.language.hasPrefix(base) } : exact
-        if let best = candidates.max(by: { $0.quality.rawValue < $1.quality.rawValue }) { return best }
-        return AVSpeechSynthesisVoice(language: language)
+        if let best = candidates.max(by: { rank($0) < rank($1) }), familyScore(best) > 0 { return best }
+        return AVSpeechSynthesisVoice(language: language) ?? candidates.first
+    }
+
+    private static func rank(_ voice: AVSpeechSynthesisVoice) -> (Int, Int) {
+        (voice.quality.rawValue, familyScore(voice))
+    }
+
+    /// 2：系统主力语音（Siri / Samantha / 婷婷 等）；1：其他（第三方）；0：Eloquence 和老式合成语音。
+    static func familyScore(_ voice: AVSpeechSynthesisVoice) -> Int {
+        let id = voice.identifier
+        if id.hasPrefix("com.apple.voice.") || id.hasPrefix("com.apple.ttsbundle.siri") { return 2 }
+        if id.hasPrefix("com.apple.eloquence.") || id.hasPrefix("com.apple.speech.synthesis.voice.") { return 0 }
+        return 1
     }
 }
