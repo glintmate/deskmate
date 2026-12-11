@@ -1,8 +1,8 @@
-# deskmate
+# glintmate
 
 **English** | [简体中文](README.zh-CN.md)
 
-**deskmate is a free, open-source desktop app for macOS and Windows that helps you read, learn and research faster: select any text to translate it and hear it read aloud, ask an AI follow-up questions about terms and concepts, take annotated screenshots, and keep an encrypted clipboard history.** Everything is stored locally, and the AI connects only to the model endpoint you configure.
+**glintmate is a free, open-source desktop app for macOS and Windows that helps you read, learn and research faster: select any text to translate it and hear it read aloud, ask an AI follow-up questions about terms and concepts, take annotated screenshots, and keep an encrypted clipboard history.** Everything is stored locally, and the AI connects only to the model endpoint you configure.
 
 It is built for students, researchers and developers who read papers, documentation and web pages in a foreign language and want to understand terms in context without switching apps.
 
@@ -84,7 +84,7 @@ All shortcuts can be changed in Settings.
 
 ## Installation
 
-Download from [Releases](https://github.com/glintmate/deskmate/releases/latest): `deskmate_<version>_macos_universal.dmg` for macOS 14+ (Apple Silicon and Intel), and `deskmate_<version>_x64-setup.exe` for Windows 10/11.
+Download from [Releases](https://github.com/glintmate/glintmate/releases/latest): `glintmate_<version>_macos_universal.dmg` for macOS 14+ (Apple Silicon and Intel), and `glintmate_<version>_x64-setup.exe` for Windows 10/11.
 
 ### macOS
 
@@ -117,8 +117,8 @@ The installer is not code-signed yet. If SmartScreen warns you, choose "More inf
 
 ## FAQ
 
-### Is deskmate free?
-Yes. deskmate is free and open source under the BSD 2-Clause license. If you use an AI model, you pay that provider directly, or run a local model for free.
+### Is glintmate free?
+Yes. glintmate is free and open source under the BSD 2-Clause license. If you use an AI model, you pay that provider directly, or run a local model for free.
 
 ### Does it work offline?
 Partly. On macOS 15+, translation, dictionary, read-aloud and OCR all run on-device without internet. AI follow-up questions need a model endpoint, which can also be a local model such as Ollama or LM Studio.
@@ -130,7 +130,7 @@ Any service with an OpenAI-compatible `/v1/chat/completions` API, for example Op
 Only the text you translate or ask about is sent, and only to the endpoint you configured. Clipboard history, follow-up history and settings stay on your computer. There is no telemetry and no account.
 
 ### Can the AI control my computer?
-No. deskmate sends text-only requests with no tools or function calling, and shows answers as text. The model cannot click, type, run commands or open links.
+No. glintmate sends text-only requests with no tools or function calling, and shows answers as text. The model cannot click, type, run commands or open links.
 
 ### How do I translate a sentence or paragraph from a PDF or paper?
 Select it and double-tap left `⌃ Control` (macOS) or press `Ctrl+Alt+D` (Windows). On macOS you can also point at a word and press `Tab` to expand to the sentence, line or paragraph without selecting.
@@ -143,7 +143,7 @@ The core features are shared: translation, AI follow-up, history, screenshots, c
 ## Project structure
 
 ```
-deskmate/
+glintmate/
 ├── mac-app/                 macOS menu-bar app (Swift, SwiftPM, universal binary)
 │   ├── Sources/SoketCore/   Core logic: geometry, annotations, clipboard history, encryption, translation and AI chat
 │   ├── Sources/Soket/       AppKit UI: screenshot overlay, editor, clipboard panel, translation popup, history, settings

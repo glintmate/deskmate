@@ -1,6 +1,6 @@
-# deskmate
+# glintmate
 
-> deskmate is a free, open-source (BSD 2-Clause) desktop app for macOS and Windows for reading, learning and research. Select text in any app, such as a PDF paper, web page or editor, to translate it and hear it read aloud; ask an AI follow-up questions about terms and concepts, with every Q&A saved locally; take annotated screenshots; and keep an encrypted clipboard history with OCR search. Chinese name: 我的工具.
+> glintmate is a free, open-source (BSD 2-Clause) desktop app for macOS and Windows for reading, learning and research. Select text in any app, such as a PDF paper, web page or editor, to translate it and hear it read aloud; ask an AI follow-up questions about terms and concepts, with every Q&A saved locally; take annotated screenshots; and keep an encrypted clipboard history with OCR search. Chinese name: 我的工具.
 
 Key facts:
 
@@ -9,15 +9,15 @@ Key facts:
 - AI follow-up: works with any OpenAI-compatible chat completions API (OpenAI, DeepSeek, OpenRouter, Qwen, local Ollama or LM Studio). Q&A history is stored locally and is searchable; long conversations are compacted into summaries.
 - Safety: the AI cannot operate the computer. Requests contain no tools or function calls, and answers are rendered as text only. API keys are kept in the macOS Keychain or Windows Credential Manager. There is no telemetry and no account.
 - Default shortcuts: macOS: double-tap left Control to translate, ⌥⇧A region screenshot, ⌥⇧V clipboard history. Windows: Ctrl+Alt+D translate, Ctrl+Alt+A screenshot, Ctrl+Alt+V clipboard history, Ctrl+Alt+H follow-up history.
-- Status: early release 0.0.1. Downloads (macOS universal DMG, Windows x64 installer): https://github.com/glintmate/deskmate/releases/latest . The macOS build is not yet notarized by Apple; on first launch use System Settings → Privacy & Security → Open Anyway.
+- Status: early release 0.0.1. Downloads (macOS universal DMG, Windows x64 installer): https://github.com/glintmate/glintmate/releases/latest . The macOS build is not yet notarized by Apple; on first launch use System Settings → Privacy & Security → Open Anyway.
 
 ## Docs
 
-- [README (English)](https://github.com/glintmate/deskmate/blob/main/README.md): overview, features, shortcuts, installation, FAQ
-- [README (简体中文)](https://github.com/glintmate/deskmate/blob/main/README.zh-CN.md): Chinese overview and FAQ
-- [macOS app guide (Chinese)](https://github.com/glintmate/deskmate/blob/main/mac-app/README.md): build, permissions, translation, follow-up, clipboard history in detail
-- [Windows app guide (Chinese)](https://github.com/glintmate/deskmate/blob/main/win-app/README.md): build, cross-compiling with Docker, usage
+- [README (English)](https://github.com/glintmate/glintmate/blob/main/README.md): overview, features, shortcuts, installation, FAQ
+- [README (简体中文)](https://github.com/glintmate/glintmate/blob/main/README.zh-CN.md): Chinese overview and FAQ
+- [macOS app guide (Chinese)](https://github.com/glintmate/glintmate/blob/main/mac-app/README.md): build, permissions, translation, follow-up, clipboard history in detail
+- [Windows app guide (Chinese)](https://github.com/glintmate/glintmate/blob/main/win-app/README.md): build, cross-compiling with Docker, usage
 
 ## Optional
 
-- [License (BSD 2-Clause)](https://github.com/glintmate/deskmate/blob/main/LICENSE)
+- [License (BSD 2-Clause)](https://github.com/glintmate/glintmate/blob/main/LICENSE)

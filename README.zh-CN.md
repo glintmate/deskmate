@@ -1,8 +1,8 @@
-# deskmate ·「我的工具」
+# glintmate ·「我的工具」
 
 [English](README.md) | **简体中文**
 
-**deskmate（中文名「我的工具」）是一款免费开源的 macOS / Windows 桌面工具，帮你更快地阅读、学习和研究：在桌面、网页、PDF 文献里选中术语、句子或段落，一键翻译并朗读；针对术语和概念向 AI 追问，问答自动保存在本机；另外还有截图标注和加密的剪贴板历史。** 所有数据只存在你自己的电脑上，AI 只连你自己填写的模型接口。
+**glintmate（中文名「我的工具」）是一款免费开源的 macOS / Windows 桌面工具，帮你更快地阅读、学习和研究：在桌面、网页、PDF 文献里选中术语、句子或段落，一键翻译并朗读；针对术语和概念向 AI 追问，问答自动保存在本机；另外还有截图标注和加密的剪贴板历史。** 所有数据只存在你自己的电脑上，AI 只连你自己填写的模型接口。
 
 适合经常阅读外文论文、技术文档和网页的学生、研究人员和开发者：不用切换 App，就能在上下文里弄懂术语。
 
@@ -152,7 +152,7 @@ Windows 10/11 64 位，托盘程序，用 [Tauri](https://tauri.app) 写成，�
 
 ## 快速开始
 
-在 [Releases](https://github.com/glintmate/deskmate/releases/latest) 下载：Mac（macOS 14+，Apple 芯片和 Intel 通用）用 `deskmate_<版本>_macos_universal.dmg`，Windows 10/11 用 `deskmate_<版本>_x64-setup.exe`。
+在 [Releases](https://github.com/glintmate/glintmate/releases/latest) 下载：Mac（macOS 14+，Apple 芯片和 Intel 通用）用 `glintmate_<版本>_macos_universal.dmg`，Windows 10/11 用 `glintmate_<版本>_x64-setup.exe`。
 
 ### Mac
 
@@ -185,8 +185,8 @@ cd win-app && npm install && npx tauri build
 
 ## 常见问题
 
-### deskmate 免费吗？
-免费。deskmate 以 BSD 2-Clause 许可证开源。如果接入大模型，费用直接付给模型服务商；也可以用本机模型，完全免费。
+### glintmate 免费吗？
+免费。glintmate 以 BSD 2-Clause 许可证开源。如果接入大模型，费用直接付给模型服务商；也可以用本机模型，完全免费。
 
 ### 不联网能用吗？
 部分可以。macOS 15+ 上，翻译、词典、朗读、文字识别都在本机完成，不需要联网。AI 追问需要模型接口，也可以是本机的 Ollama 或 LM Studio。
@@ -211,7 +211,7 @@ cd win-app && npm install && npx tauri build
 ## 项目结构
 
 ```
-deskmate/
+glintmate/
 ├── mac-app/                 菜单栏 App「我的工具」（Swift，SwiftPM，Apple Silicon + Intel 通用）
 │   ├── Sources/SoketCore/   纯逻辑：坐标换算、标注模型、剪贴板历史、加密、翻译与追问
 │   ├── Sources/Soket/       AppKit 界面：截图遮罩、编辑器、剪贴板面板、翻译弹窗、追问历史、设置
