@@ -25,7 +25,7 @@ It is built for students, researchers and developers who read papers, documentat
 - **Translate anything you select** in any app: papers in PDF readers, web pages, code editors, chat apps.
 - **Translate the word under the mouse** without selecting it, including technical terms such as `Node.js`, `gpt-4o`, `C++` and `state-of-the-art`. Code identifiers are split into words: `getUserName` → get user name.
 - **Switch the scope between word, sentence, line and paragraph** (macOS): press `Tab` in the popup to expand from the word to its sentence, line or paragraph. It also works inside table cells in Excel, Numbers and web tables.
-- **Read aloud** the original and the translation with system voices (macOS).
+- **Read aloud** the original and the translation with the system's offline voices (`Space` / `⇧Space` in the popup), with US / UK buttons for English words.
 - **Dictionary definitions and phonetics** (macOS): US/UK phonetics for English, pinyin for Chinese, kana for Japanese.
 - **Automatic language detection**, translating into 1–3 target languages you choose.
 - **Glossary**: define your own translations for terms, e.g. `embedding = 嵌入`.
@@ -62,7 +62,7 @@ It is built for students, researchers and developers who read papers, documentat
 | Translate selection or word under mouse | Double-tap left `⌃ Control` | `Ctrl+Alt+D` |
 | Hover to translate | Hold `⌥ Option` over a word | — |
 | Switch word / sentence / line / paragraph | `Tab` in the popup | — |
-| Read original / translation aloud | `Space` / `⇧Space` in the popup | — |
+| Read original / translation aloud | `Space` / `⇧Space` in the popup | `Space` / `Shift+Space` in the popup |
 | Region screenshot | `⌥⇧A` | `Ctrl+Alt+A` |
 | Full-screen / window screenshot | `⌥⇧S` / `⌥⇧W` | — |
 | Clipboard history | `⌥⇧V` | `Ctrl+Alt+V` |
@@ -136,7 +136,7 @@ No. glintmate sends text-only requests with no tools or function calling, and sh
 Select it and double-tap left `⌃ Control` (macOS) or press `Ctrl+Alt+D` (Windows). On macOS you can also point at a word and press `Tab` to expand to the sentence, line or paragraph without selecting.
 
 ### Is the Windows version the same as the macOS version?
-The core features are shared: translation, AI follow-up, history, screenshots, clipboard history and OCR. The follow-up history file format is identical, so you can copy it between computers. Read-aloud, dictionary, hover-to-translate and the word/sentence/line/paragraph switch are macOS-only for now.
+The core features are shared: translation, AI follow-up, history, screenshots, clipboard history and OCR. The follow-up history file format is identical, so you can copy it between computers. Read-aloud works on both. Dictionary definitions, hover-to-translate and the word/sentence/line/paragraph switch are macOS-only for now.
 
 ---
 

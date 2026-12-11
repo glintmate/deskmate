@@ -9,6 +9,7 @@ mod history;
 mod llm;
 mod platform;
 mod settings;
+mod speech;
 
 use chat::{ChatCompaction, ChatMessage, ChatSession, Level};
 use clipboard::{ClipItem, ClipboardStore};
@@ -526,6 +527,44 @@ fn clipboard_paste(app: AppHandle, state: State<AppState>, id: Uuid) -> Result<(
     Ok(())
 }
 
+/// 朗读。`language` 为空时按文字猜；英文用 `accent`（为空时用设置里的口音）。
+#[tauri::command]
+fn speech_speak(state: State<AppState>, text: String, language: Option<String>, accent: Option<String>, slow: bool) -> Result<(), String> {
+    let text: String = text.trim().chars().take(5000).collect();
+    if text.is_empty() {
+        return Ok(());
+    }
+    let lang = language.filter(|l| !l.is_empty()).unwrap_or_else(|| chat::guess_language(&text).to_string());
+    let voice_lang = speech::resolve_language(&lang, accent.as_deref(), &state.settings().speech_accent);
+    speech::speak(text, voice_lang, speech::rate(slow))
+}
+
+/// 查到单词时自动朗读（设置里打开了才读）。
+#[tauri::command]
+fn speech_auto(state: State<AppState>, text: String) -> Result<(), String> {
+    let s = state.settings();
+    if !s.speech_auto_speak || !speech::is_word(&text) {
+        return Ok(());
+    }
+    let lang = chat::guess_language(&text);
+    speech::speak(text.trim().to_string(), speech::resolve_language(lang, None, &s.speech_accent), speech::rate(true))
+}
+
+#[tauri::command]
+fn speech_stop() {
+    speech::stop();
+}
+
+#[tauri::command]
+fn speech_source_info(text: String) -> speech::SourceInfo {
+    speech::source_info(&text, &speech::voices())
+}
+
+#[tauri::command]
+fn speech_open_settings() -> Result<(), String> {
+    speech::open_settings()
+}
+
 #[tauri::command]
 fn clipboard_copy(state: State<AppState>, id: Uuid) -> Result<(), String> {
     write_item_to_clipboard(&state, id)
@@ -821,6 +860,11 @@ pub fn run() {
             open_window,
             translate_text,
             open_history_session,
+            speech_speak,
+            speech_auto,
+            speech_stop,
+            speech_source_info,
+            speech_open_settings,
         ])
         .build(tauri::generate_context!())
         .expect("启动失败")

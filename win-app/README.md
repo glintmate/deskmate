@@ -45,6 +45,8 @@ npx tauri build          # 产物：src-tauri\target\release\bundle\nsis\我的�
 | 剪贴板历史 | Ctrl+Alt+V |
 | 追问历史 | Ctrl+Alt+H |
 
+翻译弹窗里：`空格` 朗读原文，`Shift+空格` 朗读译文，英文单词有美 / 英两个发音按钮（用 Windows 自带的离线语音；没有英式语音时到设置 →「添加系统语音…」添加「英语（英国）」）；`Tab` 或直接打字开始追问，Esc 关闭。
+
 截图里：拖动选区 → 工具栏标注；回车 / 双击复制，Ctrl+S 保存到"图片\我的工具"，🔤 识别文字并翻译（Windows 自带 OCR，需要装对应语言包），Esc 取消。
 
 ## 出问题时

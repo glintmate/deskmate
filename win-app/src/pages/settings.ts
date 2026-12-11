@@ -138,6 +138,23 @@ async function main() {
   glossary.placeholder = "RAG = 检索增强生成";
   field(tr, t("术语表（每行：术语 = 译法）"), glossary);
 
+  const accent = el("select");
+  for (const [v, l] of [["en-US", t("美式")], ["en-GB", t("英式")]]) {
+    const o = el("option", undefined, l);
+    o.value = v;
+    accent.append(o);
+  }
+  accent.value = s.speechAccent;
+  const addVoices = el("button", "button", t("添加系统语音…"));
+  addVoices.onclick = () => void api.openSpeechSettings();
+  const accentRow = el("div", "inline");
+  accentRow.append(accent, addVoices);
+  field(tr, t("英语发音"), accentRow, t("用 Windows 自带的离线语音朗读。没有英式语音时，可以在系统设置里添加「英语（英国）」语音。"));
+  const autoSpeak = el("input");
+  autoSpeak.type = "checkbox";
+  autoSpeak.checked = s.speechAutoSpeak;
+  field(tr, t("查单词时自动朗读"), autoSpeak);
+
   // ── 追问 ──
   const chat = section(t("追问"));
   const save = el("input");
@@ -220,6 +237,8 @@ async function main() {
       hotkeyCapture: hCapture.value,
       hotkeyClipboard: hClipboard.value,
       hotkeyHistory: hHistory.value,
+      speechAccent: accent.value,
+      speechAutoSpeak: autoSpeak.checked,
       uiLanguage: ui.value,
     };
     if (!next.targets.length) next.targets = ["zh-Hans"];

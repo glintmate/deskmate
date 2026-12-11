@@ -30,6 +30,10 @@ pub struct Settings {
     pub hotkey_capture: String,
     pub hotkey_clipboard: String,
     pub hotkey_history: String,
+    /// 英文默认用哪种口音朗读："en-US" 或 "en-GB"。
+    pub speech_accent: String,
+    /// 查到单词时自动朗读一次。
+    pub speech_auto_speak: bool,
     /// 界面语言："auto" / "zh" / "en"
     pub ui_language: String,
 }
@@ -52,6 +56,8 @@ impl Default for Settings {
             hotkey_capture: "Ctrl+Alt+A".into(),
             hotkey_clipboard: "Ctrl+Alt+V".into(),
             hotkey_history: "Ctrl+Alt+H".into(),
+            speech_accent: "en-US".into(),
+            speech_auto_speak: false,
             ui_language: "auto".into(),
         }
     }
@@ -83,6 +89,9 @@ impl Settings {
         self.clipboard_max_items = self.clipboard_max_items.clamp(20, 5000);
         for hk in [&mut self.hotkey_translate, &mut self.hotkey_capture, &mut self.hotkey_clipboard, &mut self.hotkey_history] {
             *hk = hk.trim().chars().take(40).collect();
+        }
+        if !["en-US", "en-GB"].contains(&self.speech_accent.as_str()) {
+            self.speech_accent = d.speech_accent.clone();
         }
         if !["auto", "zh", "en"].contains(&self.ui_language.as_str()) {
             self.ui_language = d.ui_language;

@@ -58,7 +58,16 @@ export interface Settings {
   hotkeyCapture: string;
   hotkeyClipboard: string;
   hotkeyHistory: string;
+  speechAccent: string;
+  speechAutoSpeak: boolean;
   uiLanguage: string;
+}
+
+/** 弹窗打开时的朗读信息：原文语言、是不是单词、英文单词可选的口音（系统里有语音的）。 */
+export interface SpeechSourceInfo {
+  language: string;
+  isWord: boolean;
+  accents: string[];
 }
 
 export interface ClipItem {
@@ -148,6 +157,13 @@ export const api = {
   openWindow: (name: "history" | "settings" | "clipboard") => invoke<void>("open_window", { name }),
   translateText: (text: string) => invoke<void>("translate_text", { text }),
   openHistorySession: (id: string) => invoke<void>("open_history_session", { id }),
+
+  speak: (text: string, opts: { language?: string; accent?: string; slow?: boolean } = {}) =>
+    invoke<void>("speech_speak", { text, language: opts.language ?? null, accent: opts.accent ?? null, slow: opts.slow ?? false }),
+  speakAuto: (text: string) => invoke<void>("speech_auto", { text }),
+  stopSpeaking: () => invoke<void>("speech_stop"),
+  speechSourceInfo: (text: string) => invoke<SpeechSourceInfo>("speech_source_info", { text }),
+  openSpeechSettings: () => invoke<void>("speech_open_settings"),
 };
 
 /** 新会话。 */

@@ -5,7 +5,7 @@
 Key facts:
 
 - Platforms: macOS 14+ (Apple Silicon and Intel) menu-bar app written in Swift; Windows 10/11 x64 tray app built with Tauri 2 (Rust + TypeScript).
-- Translation: macOS on-device Translation framework (offline, macOS 15+), or any OpenAI-compatible LLM. Translates the selection or the word under the mouse; on macOS the scope can be switched between word, sentence, line and paragraph, with read-aloud, dictionary definitions and phonetics.
+- Translation: macOS on-device Translation framework (offline, macOS 15+), or any OpenAI-compatible LLM. Translates the selection or the word under the mouse; on macOS the scope can be switched between word, sentence, line and paragraph, with dictionary definitions and phonetics. Read-aloud uses the system's offline voices on both macOS and Windows (Space / Shift+Space in the popup).
 - AI follow-up: works with any OpenAI-compatible chat completions API (OpenAI, DeepSeek, OpenRouter, Qwen, local Ollama or LM Studio). Q&A history is stored locally and is searchable; long conversations are compacted into summaries.
 - Safety: the AI cannot operate the computer. Requests contain no tools or function calls, and answers are rendered as text only. API keys are kept in the macOS Keychain or Windows Credential Manager. There is no telemetry and no account.
 - Default shortcuts: macOS: double-tap left Control to translate, ⌥⇧A region screenshot, ⌥⇧V clipboard history. Windows: Ctrl+Alt+D translate, Ctrl+Alt+A screenshot, Ctrl+Alt+V clipboard history, Ctrl+Alt+H follow-up history.

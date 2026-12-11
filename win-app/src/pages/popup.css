@@ -8,3 +8,7 @@ body.page-popup { overflow: hidden; border-radius: 10px; }
 .popup-note:empty, .popup-chat:empty { display: none; }
 .popup-manual { width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; resize: none; background: var(--bg); }
 .popup-chat { border-top: 1px solid var(--line); padding-top: 8px; }
+.popup-speak { display: flex; align-items: center; gap: 6px; }
+.popup-speak:empty, .popup-speak[hidden] { display: none; }
+.speak-chip { border: 1px solid var(--line); border-radius: 12px; padding: 1px 8px; background: transparent; color: var(--muted); font-size: 12px; cursor: pointer; }
+.speak-chip:hover { color: var(--text); background: var(--selected); }

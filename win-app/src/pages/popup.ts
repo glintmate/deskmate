@@ -2,7 +2,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { LogicalSize } from "@tauri-apps/api/dpi";
-import { api, isCancelled, newSession, runLlm, type LlmReply } from "../api";
+import { api, isCancelled, newSession, runLlm, type LlmReply, type SpeechSourceInfo } from "../api";
 import { ChatController } from "../chat-controller";
 import { Composer } from "../composer";
 import { t } from "../i18n";
@@ -26,13 +26,19 @@ head.append(langLabel, el("span", "spacer"), copyButton, historyButton, closeBut
 
 const scroll = el("div", "popup-scroll");
 const source = el("div", "popup-source");
+const sourceSpeak = el("div", "popup-speak");
 const manual = el("textarea", "popup-manual");
 manual.rows = 2;
 const manualHint = el("div", "muted small", t("没有选中文字。在这里输入要翻译的内容，回车翻译："));
 const translation = el("div", "popup-translation");
+const translationSpeak = el("button", "icon-button", "🔊");
+translationSpeak.title = t("朗读译文（⇧空格）");
+translationSpeak.onclick = () => speakTranslation();
+const translationRow = el("div", "popup-speak");
+translationRow.append(translationSpeak);
 const note = el("div", "popup-note");
 const chatHost = el("div", "popup-chat");
-scroll.append(source, manualHint, manual, translation, note, chatHost);
+scroll.append(source, sourceSpeak, manualHint, manual, translation, translationRow, note, chatHost);
 
 const composer = new Composer({ onSend: (q) => void ask(q), onStop: () => chat.stop(), onCompact: () => void chat.compact() }, 5);
 composer.root.classList.add("popup-composer");
@@ -40,7 +46,7 @@ app.append(head, scroll, composer.root);
 
 const chat = new ChatController(chatHost, scroll, composer, { showOriginal: false });
 
-let current: { text: string; reply: LlmReply | null } | null = null;
+let current: { text: string; reply: LlmReply | null; speech: SpeechSourceInfo | null } | null = null;
 let cancelTranslate: (() => void) | null = null;
 
 /** 窗口高度跟着内容走（最高 640）。 */
@@ -51,14 +57,49 @@ const fit = () => {
 new ResizeObserver(fit).observe(app);
 app.addEventListener("composer-resize", fit);
 
+// ── 朗读（和 Mac 一致：空格读原文，⇧空格读译文；英文单词有美 / 英两个发音按钮） ──
+
+function speakSource(accent?: string) {
+  if (!current) return;
+  const info = current.speech;
+  void api.speak(current.text, { language: current.reply?.source ?? info?.language, accent, slow: info?.isWord ?? false });
+}
+
+function speakTranslation() {
+  const r = current?.reply;
+  if (r?.answer) void api.speak(r.answer, { language: r.target });
+}
+
+function renderSourceSpeak(info: SpeechSourceInfo | null) {
+  sourceSpeak.replaceChildren();
+  if (!info) return;
+  if (info.accents.length) {
+    for (const accent of info.accents) {
+      const name = accent === "en-GB" ? t("英") : t("美");
+      const b = el("button", "speak-chip", `${name} 🔊`);
+      b.title = t("%s式发音", name);
+      b.onclick = () => speakSource(accent);
+      sourceSpeak.append(b);
+    }
+  } else {
+    const b = el("button", "icon-button", "🔊");
+    b.title = t("朗读原文（空格）");
+    b.onclick = () => speakSource();
+    sourceSpeak.append(b);
+  }
+}
+
 function showTranslateState(text: string | null) {
   cancelTranslate?.();
+  void api.stopSpeaking();
+  renderSourceSpeak(null);
+  translationRow.hidden = true;
   chat.setSession(null);
   composer.showError(null);
   note.textContent = "";
   translation.textContent = "";
   composer.root.hidden = true;
-  current = text ? { text, reply: null } : null;
+  current = text ? { text, reply: null, speech: null } : null;
   source.hidden = !text;
   manual.hidden = manualHint.hidden = !!text;
   source.textContent = text ?? "";
@@ -68,6 +109,14 @@ function showTranslateState(text: string | null) {
     manual.focus();
     return;
   }
+  // 上次停在追问框里的光标拿出来，空格才是朗读
+  (document.activeElement as HTMLElement | null)?.blur();
+  void api.speakAuto(text);
+  void api.speechSourceInfo(text).then((info) => {
+    if (current?.text !== text) return;
+    current.speech = info;
+    renderSourceSpeak(info);
+  });
   translation.textContent = t("翻译中…");
   translation.classList.add("muted");
   let streamed = "";
@@ -86,9 +135,10 @@ function showTranslateState(text: string | null) {
       translation.classList.remove("muted");
       note.textContent = reply.note ?? "";
       langLabel.textContent = `${reply.source} → ${reply.target}`;
+      translationRow.hidden = !reply.answer;
       composer.root.hidden = false;
       void composer.refreshModel();
-      composer.focus();
+      // 不自动进追问框：空格留给朗读；Tab 或直接打字进入追问框
     })
     .catch((e) => {
       if (isCancelled(e)) return;
@@ -123,6 +173,7 @@ closeButton.onclick = () => void hide();
 
 async function hide() {
   chat.stop();
+  void api.stopSpeaking();
   cancelTranslate?.();
   await win.hide();
 }
@@ -131,7 +182,27 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !e.defaultPrevented) {
     if (composer.value) composer.value = "";
     else void hide();
+    return;
   }
+  const target = e.target as HTMLElement | null;
+  const typing = !!target?.closest("input, textarea, select, [contenteditable]");
+  if (typing || e.isComposing || e.ctrlKey || e.altKey || e.metaKey || !current) return;
+  if (e.code === "Space") {
+    e.preventDefault();
+    if (e.shiftKey) speakTranslation();
+    else speakSource();
+    return;
+  }
+  // Tab 或直接打字：进入追问框（这个按键会落到追问框里）
+  if (!composer.root.hidden && (e.key === "Tab" || e.key.length === 1)) {
+    if (e.key === "Tab") e.preventDefault();
+    composer.focus();
+  }
+});
+
+// 按钮不抢键盘焦点，免得空格变成"再点一次按钮"
+document.addEventListener("mousedown", (e) => {
+  if ((e.target as HTMLElement | null)?.closest("button")) e.preventDefault();
 });
 
 // 点到别的程序时收起；正在打字或已经有追问时保留
