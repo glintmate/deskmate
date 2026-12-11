@@ -1,0 +1,835 @@
+//! 我的工具（Windows 版）：托盘程序。截图标注、剪贴板历史、划词翻译与追问。
+//!
+//! 网页界面（src/）只负责显示；API Key、网络请求、文件读写、模拟按键都在这里（Rust 侧）。
+//! 模型只能写文字：请求里没有任何工具，回答只当文字显示。
+
+mod chat;
+mod clipboard;
+mod history;
+mod llm;
+mod platform;
+mod settings;
+
+use chat::{ChatCompaction, ChatMessage, ChatSession, Level};
+use clipboard::{ClipItem, ClipboardStore};
+use history::HistoryStore;
+use llm::{LlmError, Msg, StreamEvent, Thinking};
+use serde::{Deserialize, Serialize};
+use settings::Settings;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+use tauri::ipc::{Channel, Request, Response};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::TrayIconBuilder;
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, RunEvent, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
+use uuid::Uuid;
+
+pub struct AppState {
+    settings_path: PathBuf,
+    settings: Mutex<Settings>,
+    history: Mutex<HistoryStore>,
+    clipboard: Mutex<ClipboardStore>,
+    tasks: Mutex<HashMap<String, tokio::task::AbortHandle>>,
+    capture: Mutex<Option<platform::Shot>>,
+    /// 本 App 自己写剪贴板后的一小段时间里不记录（避免把自己的操作记进历史）。
+    clipboard_quiet_until: Mutex<Instant>,
+    shortcuts: Mutex<HashMap<u32, Action>>,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Action {
+    Translate,
+    Capture,
+    Clipboard,
+    History,
+}
+
+impl AppState {
+    fn settings(&self) -> Settings {
+        self.settings.lock().unwrap().clone()
+    }
+
+    fn quiet_clipboard(&self) {
+        *self.clipboard_quiet_until.lock().unwrap() = Instant::now() + Duration::from_millis(1500);
+    }
+}
+
+// MARK: - 窗口
+
+/// 打开（或调出已有的）某个窗口。
+fn show_window(app: &AppHandle, label: &str) -> tauri::Result<tauri::WebviewWindow> {
+    if let Some(w) = app.get_webview_window(label) {
+        let _ = w.unminimize();
+        w.show()?;
+        w.set_focus()?;
+        return Ok(w);
+    }
+    let (file, title, w, h) = match label {
+        "history" => ("history.html", "追问历史", 900.0, 600.0),
+        "settings" => ("settings.html", "设置", 620.0, 640.0),
+        "clipboard" => ("clipboard.html", "剪贴板历史", 460.0, 560.0),
+        _ => ("popup.html", "翻译", 440.0, 260.0),
+    };
+    let mut b = WebviewWindowBuilder::new(app, label, WebviewUrl::App(file.into()))
+        .title(title)
+        .inner_size(w, h)
+        .min_inner_size(320.0, 200.0)
+        .visible(false);
+    match label {
+        "popup" => {
+            b = b.decorations(false).always_on_top(true).skip_taskbar(true).resizable(false).shadow(true);
+        }
+        "clipboard" => {
+            b = b.always_on_top(true).skip_taskbar(true).center();
+        }
+        _ => {
+            b = b.center();
+        }
+    }
+    let window = b.build()?;
+    // 弹窗和剪贴板面板关掉时只是隐藏，下次打开更快；其它窗口直接关闭释放内存
+    if label == "popup" || label == "clipboard" {
+        let wc = window.clone();
+        window.on_window_event(move |e| {
+            if let WindowEvent::CloseRequested { api, .. } = e {
+                api.prevent_close();
+                let _ = wc.hide();
+            }
+        });
+    }
+    Ok(window)
+}
+
+/// 在光标附近显示翻译弹窗，并把要翻译的文字交给它。
+fn show_popup(app: &AppHandle, text: Option<String>) {
+    let (cx, cy) = platform::cursor_position();
+    let app2 = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let Ok(w) = show_window(&app2, "popup") else { return };
+        // 放在光标右下方；靠近屏幕右边 / 下边时改到左边 / 上边，保证整个弹窗在这块屏幕里
+        let (mut x, mut y) = (cx + 12, cy + 18);
+        if let (Ok(Some(m)), Ok(size)) = (w.monitor_from_point(cx as f64, cy as f64), w.outer_size()) {
+            let (mx, my) = (m.position().x, m.position().y);
+            let (mw, mh) = (m.size().width as i32, m.size().height as i32);
+            let (ww, wh) = (size.width as i32, size.height as i32);
+            if x + ww > mx + mw {
+                x = (cx - 12 - ww).max(mx);
+            }
+            if y + wh > my + mh {
+                y = (cy - 18 - wh).max(my);
+            }
+        }
+        let _ = w.set_position(PhysicalPosition::new(x, y));
+        let _ = w.emit("popup://open", text);
+    });
+}
+
+fn start_translate(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let state = app.state::<AppState>();
+        let text = platform::grab_selection(|| state.quiet_clipboard());
+        show_popup(&app, text);
+    });
+}
+
+fn start_capture(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        // 等快捷键松开、托盘菜单收起，免得拍进截图里
+        std::thread::sleep(Duration::from_millis(150));
+        let shot = match platform::capture_monitor_at_cursor() {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("{e}");
+                return;
+            }
+        };
+        let (x, y, w, h, scale) = (shot.x, shot.y, shot.width, shot.height, shot.scale as f64);
+        *app.state::<AppState>().capture.lock().unwrap() = Some(shot);
+        let app2 = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            if let Some(old) = app2.get_webview_window("capture") {
+                let _ = old.destroy();
+            }
+            let built = WebviewWindowBuilder::new(&app2, "capture", WebviewUrl::App("capture.html".into()))
+                .title("截图")
+                .decorations(false)
+                .always_on_top(true)
+                .skip_taskbar(true)
+                .resizable(false)
+                .shadow(false)
+                .visible(false)
+                .position(x as f64 / scale, y as f64 / scale)
+                .inner_size(w as f64 / scale, h as f64 / scale)
+                .build();
+            if let Err(e) = built {
+                eprintln!("截图窗口创建失败：{e}");
+            }
+        });
+    });
+}
+
+fn run_action(app: &AppHandle, action: Action) {
+    match action {
+        Action::Translate => start_translate(app),
+        Action::Capture => start_capture(app),
+        Action::Clipboard => {
+            let _ = show_window(app, "clipboard").map(|w| w.emit("clipboard://open", ()));
+        }
+        Action::History => {
+            let _ = show_window(app, "history");
+        }
+    }
+}
+
+/// 按设置注册全局快捷键。返回注册失败的（比如被别的程序占用）。
+fn register_shortcuts(app: &AppHandle) -> Vec<String> {
+    let s = app.state::<AppState>().settings();
+    let gs = app.global_shortcut();
+    let _ = gs.unregister_all();
+    let mut map = HashMap::new();
+    let mut failed = vec![];
+    for (combo, action) in [
+        (&s.hotkey_translate, Action::Translate),
+        (&s.hotkey_capture, Action::Capture),
+        (&s.hotkey_clipboard, Action::Clipboard),
+        (&s.hotkey_history, Action::History),
+    ] {
+        if combo.trim().is_empty() {
+            continue;
+        }
+        match combo.parse::<Shortcut>() {
+            Ok(sc) if gs.register(sc).is_ok() => {
+                map.insert(sc.id(), action);
+            }
+            _ => failed.push(combo.clone()),
+        }
+    }
+    *app.state::<AppState>().shortcuts.lock().unwrap() = map;
+    failed
+}
+
+// MARK: - 设置
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SettingsView {
+    settings: Settings,
+    has_key: bool,
+}
+
+/// has_key：当前接口地址有可用的 Key（换了地址就是 false，需要重新填）。
+#[tauri::command]
+fn get_settings(state: State<AppState>) -> SettingsView {
+    let s = state.settings();
+    let has_key = settings::api_key_for(&s.llm_base_url).is_some();
+    SettingsView { settings: s, has_key }
+}
+
+#[tauri::command]
+fn save_settings(app: AppHandle, state: State<AppState>, settings: Settings) -> Result<Vec<String>, String> {
+    let settings = settings.sanitized();
+    if !settings.llm_base_url.is_empty() && llm::endpoint(&settings.llm_base_url).is_none() {
+        return Err("接口地址不正确：公网地址需要 https，http 只允许本机或局域网".into());
+    }
+    settings.save(&state.settings_path)?;
+    *state.settings.lock().unwrap() = settings;
+    let failed = register_shortcuts(&app);
+    let _ = app.emit("settings://changed", ());
+    Ok(failed)
+}
+
+#[tauri::command]
+fn set_api_key(key: Option<String>, base_url: String) -> Result<(), String> {
+    settings::set_api_key(key.as_deref(), &base_url)
+}
+
+/// 拉模型列表。Key 只在地址来源和保存 Key 时一致才带上。
+#[tauri::command]
+async fn list_models(state: State<'_, AppState>, base_url: Option<String>) -> Result<Vec<String>, String> {
+    let base = base_url.unwrap_or_else(|| state.settings().llm_base_url);
+    llm::models(&base, settings::api_key_for(&base).as_deref()).await
+}
+
+// MARK: - 大模型
+
+#[derive(Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+enum LlmTask {
+    #[serde(rename_all = "camelCase")]
+    Translate { text: String },
+    #[serde(rename_all = "camelCase")]
+    Ask { selection: String, translation: Option<String>, history: Vec<ChatMessage>, compaction: Option<ChatCompaction> },
+    #[serde(rename_all = "camelCase")]
+    Title { selection: String, question: String, answer: String },
+    #[serde(rename_all = "camelCase")]
+    Compact { selection: String, history: Vec<ChatMessage>, previous: Option<ChatCompaction>, focus: Option<String> },
+}
+
+#[derive(Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct LlmReply {
+    answer: String,
+    reasoning: String,
+    /// 服务不认识思考开关，已去掉开关重试。
+    thinking_ignored: bool,
+    source: Option<String>,
+    target: Option<String>,
+    note: Option<String>,
+    compaction: Option<ChatCompaction>,
+    model: String,
+}
+
+async fn run_task(task: LlmTask, s: Settings, channel: Channel<StreamEvent>) -> Result<LlmReply, String> {
+    if s.llm_base_url.trim().is_empty() || s.llm_model.trim().is_empty() {
+        return Err("还没有设置大模型：请在设置里填写接口地址和模型".into());
+    }
+    let key = settings::api_key_for(&s.llm_base_url);
+    let answer_language = s.targets.first().cloned().unwrap_or_else(|| "zh-Hans".into());
+    let mut reply = LlmReply { model: s.llm_model.clone(), ..Default::default() };
+    let (messages, thinking, stream_to_ui): (Vec<Msg>, Thinking, bool) = match &task {
+        LlmTask::Translate { text } => {
+            let source = chat::guess_language(text).to_string();
+            let target = chat::pick_target(&source, &s.targets);
+            let m = chat::translate_messages(text, &source, &target, &s.glossary);
+            reply.source = Some(source);
+            reply.target = Some(target);
+            (m, Thinking::Off, true)
+        }
+        LlmTask::Ask { selection, translation, history, compaction } => (
+            chat::chat_messages(&answer_language, selection, translation.as_deref(), history, compaction.as_ref()),
+            s.thinking,
+            true,
+        ),
+        LlmTask::Title { selection, question, answer } => {
+            (chat::title_messages(&answer_language, selection, question, answer), Thinking::Off, false)
+        }
+        LlmTask::Compact { selection, history, previous, focus } => {
+            let Some((m, covered, before)) =
+                chat::compact_request(&answer_language, selection, history, previous.as_ref(), focus.as_deref())
+            else {
+                return Err("对话还很短，暂时不需要压缩".into());
+            };
+            reply.compaction = Some(ChatCompaction {
+                summary: String::new(),
+                covered_count: covered,
+                tokens_before: before,
+                created_at: chrono::Utc::now(),
+            });
+            (m, Thinking::Off, false)
+        }
+    };
+    let send = |ev: &StreamEvent| {
+        if stream_to_ui {
+            let _ = channel.send(ev.clone());
+        }
+    };
+    let result = match llm::stream(&s.llm_base_url, key.as_deref(), &s.llm_model, &messages, thinking, send).await {
+        Err(LlmError::BadRequest(_)) if thinking != Thinking::Auto => {
+            // 服务不认识思考开关：去掉开关再试一次
+            reply.thinking_ignored = true;
+            llm::stream(&s.llm_base_url, key.as_deref(), &s.llm_model, &messages, Thinking::Auto, send).await
+        }
+        r => r,
+    };
+    let (answer, reasoning) = result.map_err(|e| e.to_string())?;
+    match task {
+        LlmTask::Translate { .. } => {
+            let (tr, note) = chat::split_note(&answer);
+            reply.answer = tr;
+            reply.note = note;
+        }
+        LlmTask::Title { .. } => reply.answer = chat::title_clean(&answer).ok_or("标题为空")?,
+        LlmTask::Compact { .. } => {
+            let summary = chat::compact_clean(&answer).ok_or("模型没有返回摘要")?;
+            if let Some(c) = reply.compaction.as_mut() {
+                c.summary = summary.clone();
+            }
+            reply.answer = summary;
+        }
+        LlmTask::Ask { .. } => reply.answer = answer,
+    }
+    reply.reasoning = reasoning;
+    Ok(reply)
+}
+
+/// 发起一次大模型请求，流式片段通过 channel 推给界面。可以用 llm_cancel 停止。
+#[tauri::command]
+async fn llm_run(
+    state: State<'_, AppState>,
+    request_id: String,
+    task: LlmTask,
+    on_event: Channel<StreamEvent>,
+) -> Result<LlmReply, String> {
+    let s = state.settings();
+    let handle = tokio::spawn(run_task(task, s, on_event));
+    state.tasks.lock().unwrap().insert(request_id.clone(), handle.abort_handle());
+    let out = handle.await;
+    state.tasks.lock().unwrap().remove(&request_id);
+    match out {
+        Ok(r) => r,
+        Err(e) if e.is_cancelled() => Err("cancelled".into()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+#[tauri::command]
+fn llm_cancel(state: State<AppState>, request_id: String) {
+    if let Some(h) = state.tasks.lock().unwrap().remove(&request_id) {
+        h.abort();
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ContextInfo {
+    level: Level,
+    tokens: usize,
+    compactable: usize,
+}
+
+#[tauri::command]
+fn chat_context(history: Vec<ChatMessage>, compaction: Option<ChatCompaction>) -> ContextInfo {
+    ContextInfo {
+        level: chat::level(&history, compaction.as_ref()),
+        tokens: chat::conversation_tokens(&history, compaction.as_ref()),
+        compactable: chat::compactable_count(&history, compaction.as_ref()),
+    }
+}
+
+// MARK: - 追问历史
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SessionRow {
+    id: Uuid,
+    title: String,
+    selection: String,
+    updated_at: chrono::DateTime<chrono::Utc>,
+    question_count: usize,
+    pinned: bool,
+}
+
+#[tauri::command]
+fn history_list(state: State<AppState>, query: String) -> Vec<SessionRow> {
+    state
+        .history
+        .lock()
+        .unwrap()
+        .search(&query)
+        .into_iter()
+        .map(|s| SessionRow {
+            id: s.id,
+            title: s.title(),
+            selection: s.selection.replace('\n', " ").chars().take(120).collect(),
+            updated_at: s.updated_at,
+            question_count: s.messages.iter().filter(|m| m.role == chat::Role::User).count(),
+            pinned: s.is_pinned(),
+        })
+        .collect()
+}
+
+#[tauri::command]
+fn history_get(state: State<AppState>, id: Uuid) -> Option<ChatSession> {
+    state.history.lock().unwrap().get(id).cloned()
+}
+
+fn history_changed(app: &AppHandle) {
+    let _ = app.emit("history://changed", ());
+}
+
+#[tauri::command]
+fn history_save(app: AppHandle, state: State<AppState>, session: ChatSession) {
+    if !state.settings().save_chat_history {
+        return;
+    }
+    state.history.lock().unwrap().upsert(session);
+    history_changed(&app);
+}
+
+#[tauri::command]
+fn history_set_topic(app: AppHandle, state: State<AppState>, id: Uuid, topic: String) {
+    state.history.lock().unwrap().set_topic(id, topic.chars().take(60).collect());
+    history_changed(&app);
+}
+
+#[tauri::command]
+fn history_set_pinned(app: AppHandle, state: State<AppState>, id: Uuid, pinned: bool) {
+    state.history.lock().unwrap().set_pinned(id, pinned);
+    history_changed(&app);
+}
+
+#[tauri::command]
+fn history_set_compaction(app: AppHandle, state: State<AppState>, id: Uuid, compaction: Option<ChatCompaction>) {
+    state.history.lock().unwrap().set_compaction(id, compaction);
+    history_changed(&app);
+}
+
+/// 彻底删除（界面上先二次确认）。
+#[tauri::command]
+fn history_delete(app: AppHandle, state: State<AppState>, id: Uuid) {
+    state.history.lock().unwrap().delete(id);
+    history_changed(&app);
+}
+
+#[tauri::command]
+fn history_clear(app: AppHandle, state: State<AppState>) {
+    state.history.lock().unwrap().clear();
+    history_changed(&app);
+}
+
+// MARK: - 剪贴板历史
+
+#[tauri::command]
+fn clipboard_list(state: State<AppState>, query: String) -> Vec<ClipItem> {
+    state.clipboard.lock().unwrap().search(&query)
+}
+
+#[tauri::command]
+fn clipboard_image(state: State<AppState>, id: Uuid) -> Result<Response, String> {
+    state.clipboard.lock().unwrap().image_png(id).map(Response::new).ok_or_else(|| "图片不存在".into())
+}
+
+fn write_item_to_clipboard(state: &AppState, id: Uuid) -> Result<(), String> {
+    let store = state.clipboard.lock().unwrap();
+    let item = store.items.iter().find(|it| it.id == id).cloned().ok_or("条目不存在")?;
+    let mut cb = arboard::Clipboard::new().map_err(|e| e.to_string())?;
+    state.quiet_clipboard();
+    match item.kind {
+        clipboard::ItemKind::Text => cb.set_text(item.text).map_err(|e| e.to_string()),
+        clipboard::ItemKind::Image => {
+            let png = store.image_png(id).ok_or("图片不存在")?;
+            let img = image::load_from_memory(&png).map_err(|e| e.to_string())?.to_rgba8();
+            let (w, h) = img.dimensions();
+            cb.set_image(arboard::ImageData { width: w as usize, height: h as usize, bytes: img.into_raw().into() })
+                .map_err(|e| e.to_string())
+        }
+    }
+}
+
+/// 粘贴到之前的程序：写剪贴板 → 隐藏面板（焦点回到原来的程序）→ 模拟一次粘贴。
+#[tauri::command]
+fn clipboard_paste(app: AppHandle, state: State<AppState>, id: Uuid) -> Result<(), String> {
+    write_item_to_clipboard(&state, id)?;
+    if let Some(w) = app.get_webview_window("clipboard") {
+        let _ = w.hide();
+    }
+    std::thread::spawn(|| {
+        std::thread::sleep(Duration::from_millis(120));
+        platform::wait_modifiers_released();
+        let _ = platform::send_paste();
+    });
+    Ok(())
+}
+
+#[tauri::command]
+fn clipboard_copy(state: State<AppState>, id: Uuid) -> Result<(), String> {
+    write_item_to_clipboard(&state, id)
+}
+
+#[tauri::command]
+fn clipboard_set_pinned(state: State<AppState>, id: Uuid, pinned: bool) {
+    state.clipboard.lock().unwrap().set_pinned(id, pinned);
+}
+
+#[tauri::command]
+fn clipboard_delete(state: State<AppState>, id: Uuid) {
+    state.clipboard.lock().unwrap().delete(id);
+}
+
+#[tauri::command]
+fn clipboard_clear(state: State<AppState>) {
+    state.clipboard.lock().unwrap().clear();
+}
+
+/// 后台看剪贴板。Windows 用系统的变更序号，没变就不读内容（很省）。
+fn watch_clipboard(app: AppHandle) {
+    std::thread::spawn(move || {
+        let state = app.state::<AppState>();
+        let Ok(mut cb) = arboard::Clipboard::new() else { return };
+        let mut last_token: Option<u32> = None;
+        let mut last_text = cb.get_text().ok();
+        let mut last_prune = Instant::now() - Duration::from_secs(3600);
+        loop {
+            std::thread::sleep(Duration::from_millis(600));
+            let s = state.settings();
+            if last_prune.elapsed() > Duration::from_secs(600) {
+                state.clipboard.lock().unwrap().prune(s.clipboard_retention_days, s.clipboard_max_items);
+                last_prune = Instant::now();
+            }
+            let token = change_token();
+            if token.is_some() && token == last_token {
+                continue;
+            }
+            last_token = token;
+            let quiet = Instant::now() < *state.clipboard_quiet_until.lock().unwrap();
+            if !s.clipboard_enabled || quiet || clipboard::excluded_from_history() {
+                last_text = cb.get_text().ok();
+                continue;
+            }
+            if let Ok(text) = cb.get_text() {
+                if last_text.as_deref() != Some(text.as_str()) {
+                    last_text = Some(text.clone());
+                    if state.clipboard.lock().unwrap().add_text(&text) {
+                        let _ = app.emit("clipboard://changed", ());
+                    }
+                }
+                continue;
+            }
+            last_text = None;
+            // 没有文字时才看图片（只在系统告诉我们剪贴板变了时读，避免反复解码大图）
+            if token.is_none() {
+                continue;
+            }
+            if let Ok(img) = cb.get_image() {
+                let id = state.clipboard.lock().unwrap().add_image(img.width as u32, img.height as u32, &img.bytes);
+                if let Some(id) = id {
+                    let _ = app.emit("clipboard://changed", ());
+                    if s.clipboard_ocr {
+                        ocr_clipboard_image(app.clone(), id);
+                    }
+                }
+            }
+        }
+    });
+}
+
+fn ocr_clipboard_image(app: AppHandle, id: Uuid) {
+    std::thread::spawn(move || {
+        let state = app.state::<AppState>();
+        let png = state.clipboard.lock().unwrap().image_png(id);
+        if let Some(text) = png.and_then(|p| platform::ocr_png(&p).ok()).filter(|t| !t.trim().is_empty()) {
+            state.clipboard.lock().unwrap().set_ocr(id, text);
+            let _ = app.emit("clipboard://changed", ());
+        }
+    });
+}
+
+#[cfg(windows)]
+fn change_token() -> Option<u32> {
+    Some(unsafe { windows::Win32::System::DataExchange::GetClipboardSequenceNumber() })
+}
+
+#[cfg(not(windows))]
+fn change_token() -> Option<u32> {
+    None
+}
+
+// MARK: - 截图
+
+#[tauri::command]
+fn capture_image(state: State<AppState>) -> Result<Response, String> {
+    state.capture.lock().unwrap().as_ref().map(|s| Response::new(s.png.clone())).ok_or_else(|| "没有截图".into())
+}
+
+/// 截图完成：请求体是标注好的 PNG；头 `x-action` 是 copy / save / ocr。
+#[tauri::command]
+fn capture_finish(app: AppHandle, state: State<AppState>, request: Request) -> Result<Option<String>, String> {
+    let tauri::ipc::InvokeBody::Raw(png) = request.body() else { return Err("没有图片".into()) };
+    let action = request.headers().get("x-action").and_then(|v| v.to_str().ok()).unwrap_or("copy").to_string();
+    *state.capture.lock().unwrap() = None;
+    if let Some(w) = app.get_webview_window("capture") {
+        let _ = w.destroy();
+    }
+    match action.as_str() {
+        "save" => {
+            let dir = dirs::picture_dir().unwrap_or_else(std::env::temp_dir).join("我的工具");
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            let path = dir.join(format!("截图 {}.png", chrono::Local::now().format("%Y-%m-%d %H.%M.%S")));
+            std::fs::write(&path, png).map_err(|e| e.to_string())?;
+            copy_png(png)?;
+            Ok(Some(path.to_string_lossy().to_string()))
+        }
+        "ocr" => {
+            let text = platform::ocr_png(png)?;
+            if text.trim().is_empty() {
+                return Err("没有识别到文字".into());
+            }
+            show_popup(&app, Some(text.clone()));
+            Ok(Some(text))
+        }
+        _ => {
+            copy_png(png)?;
+            Ok(None)
+        }
+    }
+}
+
+fn copy_png(png: &[u8]) -> Result<(), String> {
+    let img = image::load_from_memory(png).map_err(|e| e.to_string())?.to_rgba8();
+    let (w, h) = img.dimensions();
+    arboard::Clipboard::new()
+        .and_then(|mut cb| cb.set_image(arboard::ImageData { width: w as usize, height: h as usize, bytes: img.into_raw().into() }))
+        .map_err(|e| format!("复制失败：{e}"))
+}
+
+#[tauri::command]
+fn capture_cancel(app: AppHandle, state: State<AppState>) {
+    *state.capture.lock().unwrap() = None;
+    if let Some(w) = app.get_webview_window("capture") {
+        let _ = w.destroy();
+    }
+}
+
+// MARK: - 其它
+
+#[tauri::command]
+fn open_window(app: AppHandle, name: String) -> Result<(), String> {
+    match name.as_str() {
+        "history" | "settings" | "clipboard" => show_window(&app, &name).map(|_| ()).map_err(|e| e.to_string()),
+        _ => Err("未知窗口".into()),
+    }
+}
+
+/// 翻译一段给定的文字（比如剪贴板历史里的某条）。
+#[tauri::command]
+fn translate_text(app: AppHandle, text: String) {
+    show_popup(&app, Some(text));
+}
+
+/// 在追问历史里打开某个会话（翻译弹窗里点"历史"）。
+#[tauri::command]
+fn open_history_session(app: AppHandle, id: Uuid) -> Result<(), String> {
+    let w = show_window(&app, "history").map_err(|e| e.to_string())?;
+    let _ = w.emit("history://select", id);
+    Ok(())
+}
+
+fn build_tray(app: &AppHandle) -> tauri::Result<()> {
+    let s = app.state::<AppState>().settings();
+    let item = |id: &str, text: &str, accel: &str| {
+        MenuItem::with_id(app, id, text, true, (!accel.is_empty()).then_some(accel))
+    };
+    let menu = Menu::with_items(
+        app,
+        &[
+            &item("translate", "翻译选中文字", &s.hotkey_translate)?,
+            &item("capture", "截图", &s.hotkey_capture)?,
+            &item("clipboard", "剪贴板历史", &s.hotkey_clipboard)?,
+            &item("history", "追问历史", &s.hotkey_history)?,
+            &PredefinedMenuItem::separator(app)?,
+            &item("settings", "设置…", "")?,
+            &PredefinedMenuItem::separator(app)?,
+            &item("quit", "退出我的工具", "")?,
+        ],
+    )?;
+    TrayIconBuilder::with_id("main")
+        .icon(app.default_window_icon().cloned().expect("icon"))
+        .tooltip("我的工具")
+        .menu(&menu)
+        .on_menu_event(|app, e| match e.id().as_ref() {
+            "translate" => run_action(app, Action::Translate),
+            "capture" => run_action(app, Action::Capture),
+            "clipboard" => run_action(app, Action::Clipboard),
+            "history" => run_action(app, Action::History),
+            "settings" => {
+                let _ = show_window(app, "settings");
+            }
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .build(app)?;
+    Ok(())
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        // 只允许一个实例：再次启动时打开设置窗口
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            let _ = show_window(app, "settings");
+        }))
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, shortcut, event| {
+                    if event.state() != ShortcutState::Pressed {
+                        return;
+                    }
+                    let action = app.state::<AppState>().shortcuts.lock().unwrap().get(&shortcut.id()).copied();
+                    if let Some(action) = action {
+                        run_action(app, action);
+                    }
+                })
+                .build(),
+        )
+        .setup(|app| {
+            let data = app.path().app_data_dir()?;
+            let settings_path = data.join("settings.json");
+            let settings = Settings::load(&settings_path);
+            app.manage(AppState {
+                settings_path,
+                settings: Mutex::new(settings),
+                history: Mutex::new(HistoryStore::open(data.join("chat-history.json"))),
+                clipboard: Mutex::new(ClipboardStore::open(data.join("clipboard"))),
+                tasks: Mutex::new(HashMap::new()),
+                capture: Mutex::new(None),
+                clipboard_quiet_until: Mutex::new(Instant::now()),
+                shortcuts: Mutex::new(HashMap::new()),
+            });
+            let failed = register_shortcuts(app.handle());
+            if !failed.is_empty() {
+                eprintln!("这些快捷键注册失败（可能被占用）：{failed:?}");
+            }
+            build_tray(app.handle())?;
+            watch_clipboard(app.handle().clone());
+            // 第一次运行（还没设置大模型）：打开设置
+            if app.state::<AppState>().settings().llm_base_url.is_empty() {
+                let _ = show_window(app.handle(), "settings");
+            }
+            // 开发用：--open history|settings|clipboard 启动后直接打开某个窗口
+            #[cfg(debug_assertions)]
+            {
+                let args: Vec<String> = std::env::args().collect();
+                if let Some(i) = args.iter().position(|a| a == "--open") {
+                    if let Some(label) = args.get(i + 1) {
+                        let _ = show_window(app.handle(), label);
+                    }
+                }
+            }
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_settings,
+            save_settings,
+            set_api_key,
+            list_models,
+            llm_run,
+            llm_cancel,
+            chat_context,
+            history_list,
+            history_get,
+            history_save,
+            history_set_topic,
+            history_set_pinned,
+            history_set_compaction,
+            history_delete,
+            history_clear,
+            clipboard_list,
+            clipboard_image,
+            clipboard_paste,
+            clipboard_copy,
+            clipboard_set_pinned,
+            clipboard_delete,
+            clipboard_clear,
+            capture_image,
+            capture_finish,
+            capture_cancel,
+            open_window,
+            translate_text,
+            open_history_session,
+        ])
+        .build(tauri::generate_context!())
+        .expect("启动失败")
+        .run(|_app, event| {
+            // 托盘程序：所有窗口都关了也不退出
+            if let RunEvent::ExitRequested { api, code, .. } = event {
+                if code.is_none() {
+                    api.prevent_exit();
+                }
+            }
+        });
+}

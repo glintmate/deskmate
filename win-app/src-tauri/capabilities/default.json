@@ -1,0 +1,18 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "本 App 自己的窗口：只给界面需要的最小权限（事件、窗口大小 / 位置 / 显示隐藏）。没有文件、Shell、网络插件。",
+  "windows": ["popup", "history", "settings", "clipboard", "capture"],
+  "permissions": [
+    "core:default",
+    "core:window:allow-show",
+    "core:window:allow-hide",
+    "core:window:allow-close",
+    "core:window:allow-set-focus",
+    "core:window:allow-set-size",
+    "core:window:allow-set-position",
+    "core:window:allow-start-dragging",
+    "core:window:allow-outer-position",
+    "core:window:allow-inner-size"
+  ]
+}

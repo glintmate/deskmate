@@ -1,0 +1,11 @@
+#app { display: flex; flex-direction: column; height: 100vh; padding: 10px; gap: 8px; background: var(--sidebar); }
+.search { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; background: var(--bg); outline: none; }
+.clip-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+.clip-row { background: var(--bg); border-radius: 8px; padding: 6px 10px; cursor: default; border: 1px solid transparent; }
+.clip-row:hover { border-color: var(--line); }
+.clip-row.selected { border-color: var(--accent); background: var(--bubble); }
+.clip-text { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 4.8em; overflow: hidden; font-size: 13px; }
+.clip-thumb { max-width: 100%; max-height: 120px; border-radius: 6px; display: block; }
+.clip-meta { font-size: 10px; color: var(--faint); margin-top: 2px; }
+.clip-foot { display: flex; align-items: center; gap: 8px; }
+.empty { padding: 30px 0; text-align: center; }

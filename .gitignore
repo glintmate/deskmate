@@ -1,0 +1,20 @@
+# 系统
+.DS_Store
+
+# Mac 版
+mac-app/.build/
+mac-app/build/
+mac-app/.swiftpm/
+
+# Windows 版
+node_modules/
+win-app/dist/
+win-app/dist-windows/
+win-app/src-tauri/target/
+win-app/src-tauri/gen/
+
+# 本地配置与密钥
+.env
+*.local
+*.p12
+*.key

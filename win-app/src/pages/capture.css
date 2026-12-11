@@ -1,0 +1,15 @@
+html, body { background: #000; overflow: hidden; }
+#app { position: fixed; inset: 0; }
+.capture-canvas { position: absolute; inset: 0; width: 100vw; height: 100vh; cursor: crosshair; }
+.capture-hint { position: absolute; top: 18px; left: 50%; transform: translateX(-50%); background: rgba(0, 0, 0, 0.7); color: #fff; padding: 6px 14px; border-radius: 8px; font-size: 13px; pointer-events: none; }
+.size-tag { position: absolute; background: rgba(0, 0, 0, 0.7); color: #fff; font-size: 11px; padding: 2px 6px; border-radius: 4px; pointer-events: none; font-family: var(--mono); }
+.toolbar { position: absolute; display: flex; align-items: center; gap: 2px; background: #fff; color: #222; border-radius: 10px; padding: 4px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3); }
+.tb { border: 0; background: transparent; width: 30px; height: 30px; border-radius: 7px; cursor: pointer; font-size: 15px; display: inline-flex; align-items: center; justify-content: center; color: #222; }
+.tb:hover { background: rgba(0, 0, 0, 0.07); }
+.tb.active { background: rgba(37, 99, 235, 0.15); color: #2563eb; }
+.tb.done { color: #16a34a; font-weight: 700; }
+.tb .dot { display: inline-block; background: #444; border-radius: 50%; }
+.tb-sep { width: 1px; height: 20px; background: rgba(0, 0, 0, 0.12); margin: 0 4px; }
+.swatch { width: 18px; height: 18px; border-radius: 50%; border: 2px solid rgba(0, 0, 0, 0.15); margin: 0 2px; cursor: pointer; padding: 0; }
+.swatch.active { outline: 2px solid #2563eb; outline-offset: 1px; }
+.text-input { position: absolute; background: transparent; border: 1px dashed rgba(255, 255, 255, 0.8); outline: none; font-weight: 600; resize: none; min-width: 120px; min-height: 1.5em; padding: 0; line-height: 1.25; }

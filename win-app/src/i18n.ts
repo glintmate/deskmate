@@ -1,0 +1,132 @@
+// 界面文字：中文为准；系统语言不是中文时显示英文。设置里可以固定一种。
+const EN: Record<string, string> = {
+  "加载图片": "Load image",
+  "图片加载失败": "Image failed to load",
+  "放大查看（可悬停看数值）": "Enlarge (hover for values)",
+  "悬停查看数值 · 点击图例显示/隐藏": "Hover for values · Click legend to show/hide",
+  "关闭（Esc）": "Close (Esc)",
+  "正在生成图表…": "Generating chart…",
+  "原文": "Original",
+  "思考中…": "Thinking…",
+  "思考过程（%s 字）": "Reasoning (%s chars)",
+  "已压缩以上 %s 条消息 · 约 %s → %s tokens": "%s messages above compacted · about %s → %s tokens",
+  "发给模型的摘要（代替以上消息）：": "Summary sent to the model (replaces the messages above):",
+  "对话较长（约 %s tokens），压缩可以省流量和算力": "Long conversation (about %s tokens) — compacting saves data and compute",
+  "压缩上下文": "Compact context",
+  "正在压缩上下文…": "Compacting context…",
+  "压缩失败：%s": "Compaction failed: %s",
+  "对话还很短，暂时不需要压缩": "The conversation is still short; no need to compact yet",
+  "追问…（回车发送，⇧回车换行，/ 查看命令）": "Ask a follow-up… (Enter to send, Shift+Enter for new line, / for commands)",
+  "压缩上下文：把较早的问答写成摘要，省流量和算力": "Compact context: summarize earlier Q&A to save data and compute",
+  "[重点]": "[focus]",
+  "或 %s": "or %s",
+  "回答失败：%s": "Answer failed: %s",
+  "这个模型不支持切换思考模式，已按默认方式回答": "This model doesn't support switching thinking mode; answered with its default",
+  "发送（回车）": "Send (Enter)",
+  "停止回答": "Stop",
+  "思考：自动": "Thinking: Auto",
+  "思考：开启": "Thinking: On",
+  "思考：关闭": "Thinking: Off",
+  "翻译中…": "Translating…",
+  "翻译失败：%s": "Translation failed: %s",
+  "没有选中文字。在这里输入要翻译的内容，回车翻译：": "No text selected. Type text to translate and press Enter:",
+  "复制译文": "Copy translation",
+  "已复制": "Copied",
+  "追问历史": "Chat history",
+  "搜索原文、问题或回答": "Search text, questions or answers",
+  "还没有追问记录。在翻译弹窗里提问后会保存在这里。": "No conversations yet. Questions you ask in the translation popup are saved here.",
+  "没有匹配的会话": "No matching conversations",
+  "%s 问": "%s Q",
+  "置顶": "Pin",
+  "取消置顶": "Unpin",
+  "重命名…": "Rename…",
+  "复制整段会话": "Copy conversation",
+  "删除…": "Delete…",
+  "删除这条会话？": "Delete this conversation?",
+  "「%s」将被彻底删除，无法恢复。": "“%s” will be permanently deleted. This can't be undone.",
+  "删除": "Delete",
+  "取消": "Cancel",
+  "好": "OK",
+  "重命名会话": "Rename conversation",
+  "更多操作": "More actions",
+  "显示或隐藏会话列表": "Show or hide the conversation list",
+  "回到顶部": "Back to top",
+  "跳到底部": "Jump to bottom",
+  "剪贴板历史": "Clipboard history",
+  "搜索剪贴板（也能搜图片里的文字）": "Search (including text in images)",
+  "回车粘贴 · ⇧回车只复制 · Delete 删除": "Enter to paste · Shift+Enter to copy · Delete to remove",
+  "还没有记录。复制的文字和图片会出现在这里。": "Nothing yet. Text and images you copy will appear here.",
+  "清空（保留置顶）": "Clear (keep pinned)",
+  "清空剪贴板历史？置顶的会保留，其余的彻底删除。": "Clear clipboard history? Pinned items are kept; everything else is permanently deleted.",
+  "清空": "Clear",
+  "翻译": "Translate",
+  "复制": "Copy",
+  "图片": "Image",
+  "拖动选择截图区域 · Esc 取消": "Drag to select an area · Esc to cancel",
+  "矩形": "Rectangle",
+  "椭圆": "Ellipse",
+  "箭头": "Arrow",
+  "画笔": "Pen",
+  "文字": "Text",
+  "马赛克": "Mosaic",
+  "序号": "Number",
+  "撤销": "Undo",
+  "复制（回车）": "Copy (Enter)",
+  "保存到图片文件夹": "Save to Pictures",
+  "识别文字并翻译": "Recognize text and translate",
+  "已保存：%s": "Saved: %s",
+  "设置": "Settings",
+  "大模型": "LLM",
+  "接口地址": "API base URL",
+  "模型": "Model",
+  "获取模型列表": "Fetch models",
+  "API Key（保存在 Windows 凭据管理器）": "API key (stored in Windows Credential Manager)",
+  "已保存，留空不修改": "Saved — leave blank to keep",
+  "清除 Key": "Clear key",
+  "翻译目标语言（第一种也是追问的回答语言）": "Target languages (the first is also the answer language)",
+  "术语表（每行：术语 = 译法）": "Glossary (one per line: term = translation)",
+  "追问": "Follow-up",
+  "保存追问历史": "Save chat history",
+  "思考模式": "Thinking mode",
+  "自动": "Auto",
+  "开启": "On",
+  "关闭": "Off",
+  "记录剪贴板历史": "Record clipboard history",
+  "保留天数（0 = 不按时间删）": "Keep for days (0 = no time limit)",
+  "最多条数": "Maximum items",
+  "识别图片里的文字（用于搜索）": "Recognize text in images (for search)",
+  "快捷键": "Shortcuts",
+  "翻译选中文字": "Translate selection",
+  "截图": "Screenshot",
+  "保存": "Save",
+  "已保存": "Saved",
+  "这些快捷键被占用，没有生效：%s": "These shortcuts are taken by other apps: %s",
+  "界面语言": "Interface language",
+  "跟随系统": "System",
+  "清空追问历史…": "Clear chat history…",
+  "清空全部追问历史？删除后无法恢复。": "Clear all chat history? This can't be undone.",
+  "API Key 只会发往保存它时的接口地址；换了地址需要重新填写。公网地址必须是 https。": "The API key is only sent to the address it was saved for; re-enter it after changing the address. Public addresses must use https.",
+  "安全说明：模型只能回答文字，没有任何操作电脑的能力；API Key 只存在系统凭据库里。": "Security: the model can only reply with text and can't operate your computer; the API key is kept only in the system credential store.",
+};
+
+function pickLanguage(): "zh" | "en" {
+  const fixed = localStorage.getItem("uiLanguage");
+  if (fixed === "zh" || fixed === "en") return fixed;
+  return navigator.language.toLowerCase().startsWith("zh") ? "zh" : "en";
+}
+
+let lang = pickLanguage();
+
+export function setUiLanguage(value: string) {
+  localStorage.setItem("uiLanguage", value);
+  lang = pickLanguage();
+}
+
+/** 取界面文字；`%s` 依次替换成参数。 */
+export function t(zh: string, ...args: (string | number)[]): string {
+  let s = lang === "en" ? EN[zh] ?? zh : zh;
+  for (const a of args) s = s.replace("%s", String(a));
+  return s;
+}
+
+export const isChinese = () => lang === "zh";
