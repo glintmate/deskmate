@@ -14,7 +14,7 @@
 | AI 模型 | 任意 OpenAI 兼容接口：OpenAI、DeepSeek、OpenRouter、通义、本机 Ollama / LM Studio |
 | 数据 | 只存在本机；剪贴板历史用 AES-256-GCM 加密 |
 | 界面语言 | 简体中文、English、日本語、한국어、Français、Deutsch、Español（macOS） |
-| 状态 | 早期版本（0.1.0）：Mac 版已可日常使用；Windows 版刚完成第一版，还没有在 Windows 真机上完整测试 |
+| 状态 | 早期版本（0.0.1）：Mac 版已可日常使用；Windows 版刚完成第一版，还没有在 Windows 真机上完整测试 |
 
 ```
 ┌──────────── Mac ─────────────┐   ┌──────── Windows 10/11 x64 ───────┐
@@ -152,6 +152,8 @@ Windows 10/11 64 位，托盘程序，用 [Tauri](https://tauri.app) 写成，�
 
 ## 快速开始
 
+Windows 安装包可以直接在 [Releases](https://github.com/glintmate/deskmate/releases) 下载；Mac 版目前需要从源码编译。
+
 ### Mac
 
 ```bash
@@ -167,7 +169,7 @@ open "build/我的工具.app"
 
 ```bash
 # 在 Mac 上交叉编译（需要 Docker Desktop 在运行）
-cd win-app && ./docker/build-windows.sh       # 产物：dist-windows/我的工具_0.1.0_x64-setup.exe
+cd win-app && ./docker/build-windows.sh       # 产物：dist-windows/我的工具_0.0.1_x64-setup.exe
 
 # 或者直接在 Windows 上编译
 cd win-app && npm install && npx tauri build

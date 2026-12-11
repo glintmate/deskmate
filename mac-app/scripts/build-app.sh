@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 APP_NAME="Soket"          # 可执行文件名（SwiftPM 产物）
 DISPLAY_NAME="我的工具"   # 用户看到的 App 名称
 BUNDLE_ID="com.soket.menubar"
-VERSION="0.1.0"
+VERSION="0.0.1"
 BUILD_NUMBER="1"
 IDENTITY_NAME="Soket Local Dev"
 APP_DIR="build/${DISPLAY_NAME}.app"
