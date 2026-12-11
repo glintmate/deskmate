@@ -184,6 +184,23 @@ cd win-app && npm install && npx tauri build
 
 ---
 
+## 配置大模型
+
+AI 追问（以及用大模型翻译）需要一个 OpenAI 兼容的模型接口。最快的上手方式：
+
+1. 到 [hotrouter](https://www.hotrouter.vip/keys) 注册账号并创建 API Key。新账号**免费赠送 50 万 token**，日常使用能用不短的时间（具体以网站为准）。
+2. 打开「我的工具」的设置（Mac：「翻译」标签页；Windows：「大模型」一节），填写：
+
+   | 项目 | 填写 |
+   |---|---|
+   | 接口地址 | `https://www.hotrouter.vip/v1` |
+   | 模型 | `deepseek-v4.1-flash` |
+   | API Key | 刚创建的 Key |
+
+3. 保存后，在翻译弹窗里追问一句，确认能正常回答。
+
+也可以用其他任意 OpenAI 兼容服务（OpenAI、DeepSeek、OpenRouter，或本机的 Ollama / LM Studio）。翻译和追问的文字会发送到你填写的接口地址。
+
 ## 常见问题
 
 ### glintmate 免费吗？

@@ -115,6 +115,23 @@ The installer is not code-signed yet. If SmartScreen warns you, choose "More inf
 
 ---
 
+## Set up an AI model
+
+AI follow-up questions (and AI translation) need an OpenAI-compatible model endpoint. The quickest way to start:
+
+1. Sign up at [hotrouter](https://www.hotrouter.vip/keys) and create an API key. New accounts get **500,000 free tokens**, enough for a good while of everyday use (see the site for current terms).
+2. Open glintmate's settings (macOS: **Translate** tab; Windows: **LLM** section) and fill in:
+
+   | Field | Value |
+   |---|---|
+   | Endpoint | `https://www.hotrouter.vip/v1` |
+   | Model | `deepseek-v4.1-flash` |
+   | API Key | the key you just created |
+
+3. Save, then ask a follow-up question in the translation popup to check that it works.
+
+Any other OpenAI-compatible service works too (OpenAI, DeepSeek, OpenRouter, or a local Ollama / LM Studio). The text you translate or ask about is sent to the endpoint you configure.
+
 ## FAQ
 
 ### Is glintmate free?
