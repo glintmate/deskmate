@@ -152,9 +152,13 @@ Windows 10/11 64 位，托盘程序，用 [Tauri](https://tauri.app) 写成，�
 
 ## 快速开始
 
-Windows 安装包可以直接在 [Releases](https://github.com/glintmate/deskmate/releases) 下载；Mac 版目前需要从源码编译。
+在 [Releases](https://github.com/glintmate/deskmate/releases/latest) 下载：Mac（macOS 14+，Apple 芯片和 Intel 通用）用 `deskmate_<版本>_macos_universal.dmg`，Windows 10/11 用 `deskmate_<版本>_x64-setup.exe`。
 
 ### Mac
+
+**用 dmg 安装：** 把「我的工具」拖进「应用程序」后打开。App 还没有经过苹果公证，第一次打开时系统会提示"无法验证开发者"：到「系统设置 → 隐私与安全性」里点「仍要打开」即可。
+
+**从源码编译：**
 
 ```bash
 cd mac-app

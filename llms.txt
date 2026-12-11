@@ -9,7 +9,7 @@ Key facts:
 - AI follow-up: works with any OpenAI-compatible chat completions API (OpenAI, DeepSeek, OpenRouter, Qwen, local Ollama or LM Studio). Q&A history is stored locally and is searchable; long conversations are compacted into summaries.
 - Safety: the AI cannot operate the computer. Requests contain no tools or function calls, and answers are rendered as text only. API keys are kept in the macOS Keychain or Windows Credential Manager. There is no telemetry and no account.
 - Default shortcuts: macOS: double-tap left Control to translate, ⌥⇧A region screenshot, ⌥⇧V clipboard history. Windows: Ctrl+Alt+D translate, Ctrl+Alt+A screenshot, Ctrl+Alt+V clipboard history, Ctrl+Alt+H follow-up history.
-- Status: early release 0.0.1. Windows installer: https://github.com/glintmate/deskmate/releases ; the macOS app is built from source.
+- Status: early release 0.0.1. Downloads (macOS universal DMG, Windows x64 installer): https://github.com/glintmate/deskmate/releases/latest . The macOS build is not yet notarized by Apple; on first launch use System Settings → Privacy & Security → Open Anyway.
 
 ## Docs
 

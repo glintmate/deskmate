@@ -84,11 +84,13 @@ All shortcuts can be changed in Settings.
 
 ## Installation
 
-Download the Windows installer from [Releases](https://github.com/glintmate/deskmate/releases). The macOS app is built from source for now.
+Download from [Releases](https://github.com/glintmate/deskmate/releases/latest): `deskmate_<version>_macos_universal.dmg` for macOS 14+ (Apple Silicon and Intel), and `deskmate_<version>_x64-setup.exe` for Windows 10/11.
 
 ### macOS
 
-Requires macOS 14+ and Swift 6 (Command Line Tools are enough).
+**From the DMG:** drag 「我的工具」 to Applications and open it. The app is not notarized by Apple yet, so the first time macOS says it can't verify the developer: open **System Settings → Privacy & Security** and click **Open Anyway**.
+
+**From source:** requires macOS 14+ and Swift 6 (Command Line Tools are enough).
 
 ```bash
 cd mac-app
