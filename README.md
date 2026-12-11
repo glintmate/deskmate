@@ -1,211 +1,178 @@
-# deskmate ·「我的工具」
+# deskmate
 
-**Mac 和 Windows 上的桌面小工具：截图标注、取词翻译与追问、剪贴板历史。**
+**English** | [简体中文](README.zh-CN.md)
 
-- **取词翻译 + 追问**：选中文字一键翻译，接上大模型后可以就选中的内容继续提问，问答自动保存，支持上下文压缩和图表
-- **截图标注**：冻结画面、框选、标注，复制、保存或识别文字
-- **剪贴板历史**：加密保存在本机，图片里的文字也能搜
+**deskmate is a free, open-source desktop app for macOS and Windows that helps you read, learn and research faster: select any text to translate it and hear it read aloud, ask an AI follow-up questions about terms and concepts, take annotated screenshots, and keep an encrypted clipboard history.** Everything is stored locally, and the AI connects only to the model endpoint you configure.
 
-```
-┌──────────── Mac ─────────────┐   ┌──────── Windows 10/11 x64 ───────┐
-│ mac-app/  菜单栏 App（Swift） │   │ win-app/  托盘程序（Tauri）       │
-│  · 翻译追问 · 截图标注         │   │  · 翻译追问 · 截图标注            │
-│  · 剪贴板历史 · OCR           │   │  · 剪贴板历史 · OCR               │
-└──────────────────────────────┘   └──────────────────────────────────┘
-  翻译和追问只连你自己填写的大模型接口（OpenAI 兼容）；Mac 不填也能用系统翻译
-```
+It is built for students, researchers and developers who read papers, documentation and web pages in a foreign language and want to understand terms in context without switching apps.
 
-> **项目状态：早期版本（0.1.0）。** Mac 版已可日常使用；**Windows 版刚完成第一版，还没有在 Windows 真机上完整测试**。详见文末的「已知限制」。
+| | |
+|---|---|
+| Platforms | macOS 14+ (Apple Silicon and Intel), Windows 10/11 x64 |
+| License | BSD 2-Clause, free and open source |
+| Translation | macOS on-device translation (offline, macOS 15+), or any OpenAI-compatible LLM |
+| AI models | Any OpenAI-compatible API: OpenAI, DeepSeek, OpenRouter, local Ollama or LM Studio |
+| Data | Stored only on your computer; clipboard history is AES-256-GCM encrypted |
+| Interface languages | English, 简体中文, 日本語, 한국어, Français, Deutsch, Español (macOS) |
+| Status | Early release (0.1.0): the macOS app is ready for daily use; the Windows app is new and not yet fully tested on real hardware |
 
 ---
 
-## 功能一览
+## Features
 
-### 🖥️ Mac 菜单栏 App「我的工具」
+### Translate selected text, words, sentences and paragraphs
 
-#### 截图与标注
+- **Translate anything you select** in any app: papers in PDF readers, web pages, code editors, chat apps.
+- **Translate the word under the mouse** without selecting it, including technical terms such as `Node.js`, `gpt-4o`, `C++` and `state-of-the-art`. Code identifiers are split into words: `getUserName` → get user name.
+- **Switch the scope between word, sentence, line and paragraph** (macOS): press `Tab` in the popup to expand from the word to its sentence, line or paragraph. It also works inside table cells in Excel, Numbers and web tables.
+- **Read aloud** the original and the translation with system voices (macOS).
+- **Dictionary definitions and phonetics** (macOS): US/UK phonetics for English, pinyin for Chinese, kana for Japanese.
+- **Automatic language detection**, translating into 1–3 target languages you choose.
+- **Glossary**: define your own translations for terms, e.g. `embedding = 嵌入`.
+- PDF line breaks inside a paragraph are joined automatically.
 
-交互方式类似微信 / Snipaste 截图：
+### Ask AI follow-up questions and keep a local record
 
-| 快捷键 | 功能 |
-|---|---|
-| `⌥⇧A` | 区域截图：鼠标悬停自动识别窗口，单击选窗口，拖拽框选任意区域 |
-| `⌥⇧S` | 全屏截图 |
-| `⌥⇧W` | 当前窗口截图 |
+- Ask questions about the selected text, e.g. select `Milvus / Pinecone / Qdrant` and ask "What are the differences?".
+- Suggested questions are generated from the content.
+- Answers stream in and can be stopped at any time. Reasoning models' thinking can be shown or hidden.
+- **Every question and answer is saved locally** in a searchable history. You can pin, rename or delete entries, and continue any conversation later.
+- **Context compaction**: long conversations are summarized automatically, or with `/compact`, to save tokens.
+- Charts in answers (ECharts JSON) are rendered as interactive charts.
 
-- 按下快捷键瞬间**冻结画面**，菜单和悬浮提示也能截到
-- 放大镜显示像素坐标，选区可拖动、调整大小、方向键微调
-- 标注工具：矩形、椭圆、箭头、画笔、**文字（支持中文输入法）**、马赛克、序号标记，可选颜色和粗细，支持撤销/重做
-- 完成后可以：复制到剪贴板、保存为文件、识别图片里的文字
-- 支持多显示器和 Retina 屏
-- 快捷键可自定义
+### Screenshot and annotate
 
-#### 剪贴板历史
+- Freeze the screen, then select a region, a window or the full screen. Multiple displays and Retina screens are supported.
+- Annotate with rectangles, ellipses, arrows, a pen, text (including Chinese input), mosaic and numbered markers.
+- Copy, save, or recognize the text in the image (OCR). On Windows the recognized text is translated right away.
 
-| 操作 | 效果 |
-|---|---|
-| 平时 `⌘C` / `⌘V` | 和系统完全一样，`⌘V` 始终粘贴**最后一次复制**的内容 |
-| `⌥⇧V` | 在鼠标旁弹出历史面板，直接打字搜索 |
-| 回车 / 单击 | **粘贴到当前 App**，粘贴后剪贴板自动恢复原内容 |
-| `⌘1` ~ `⌘9` | 直接粘贴第 1~9 条 |
-| `⇧回车` / `⌘C` | 只复制，不自动粘贴 |
-| `⌘P` | 固定条目，不会被自动清理 |
-| `Tab` / `⌘←` `⌘→` | 切换筛选：全部 / 文字 / 图片 / 文件 |
+### Clipboard history
 
-- 记录文字、图片、文件路径，以及来源 App 和时间；重复内容自动合并
-- 图片行显示大缩略图、像素尺寸和文件大小
+- Records text, images and file paths, with the source app and time.
+- Search, including text inside images (on-device OCR).
+- Paste any earlier item into the current app; the clipboard is restored afterwards.
+- Encrypted with AES-256-GCM. Copies from password managers are never recorded.
 
-**图片文字识别（OCR）**
-- 使用 Apple Vision 框架**在本机识别**，不联网，支持简体中文、繁体中文和英文
-- 识别出的文字用于**辨认和搜索**，图片原样保留
-- 回车粘贴原图；`⌥回车` 或右键只粘贴识别出的文字
-- 可在设置中关闭
+---
 
-**自动清理**
+## Keyboard shortcuts
 
-| 规则 | 默认 | 可选 |
+| Action | macOS | Windows |
 |---|---|---|
-| 保留时间 | 30 天 | 7 / 30 / 90 天 / 永久 |
-| 条数上限 | 500 条 | 200 / 500 / 1000 |
-| 图片总空间 | 500 MB | 200 MB / 500 MB / 1 GB |
+| Translate selection or word under mouse | Double-tap left `⌃ Control` | `Ctrl+Alt+D` |
+| Hover to translate | Hold `⌥ Option` over a word | — |
+| Switch word / sentence / line / paragraph | `Tab` in the popup | — |
+| Read original / translation aloud | `Space` / `⇧Space` in the popup | — |
+| Region screenshot | `⌥⇧A` | `Ctrl+Alt+A` |
+| Full-screen / window screenshot | `⌥⇧S` / `⌥⇧W` | — |
+| Clipboard history | `⌥⇧V` | `Ctrl+Alt+V` |
+| Follow-up history | Menu bar → Follow-up History… | `Ctrl+Alt+H` |
 
-超出任一上限时从最旧的开始清理，**已固定的条目不会被自动删除**。另有手动清理：清空 7 天以前的、清空图片、清空全部。
-
-**隐私保护**
-- **不记录**密码管理器（1Password、Bitwarden、LastPass、"密码" App、钥匙串访问）复制的内容，以及带"敏感 / 临时"标记的复制
-- 当前处于密码输入状态时不会模拟粘贴
-- 历史记录用 AES-GCM 加密保存；密钥优先放在 macOS 钥匙串，无法静默访问时改用本地密钥文件（权限 600、不进入时间机器备份），**不会弹出钥匙串授权窗口**
-- 只保存在本机，不会上传
-- 可随时暂停记录
-
-#### 翻译与追问
-
-| 操作 | Mac | Windows |
-|---|---|---|
-| 翻译选中文字 | 连按两次左 `⌃`（没选中时翻译鼠标下的词） | `Ctrl+Alt+D` |
-| 追问历史 | 菜单栏 →「追问历史…」 | `Ctrl+Alt+H` |
-
-- **翻译**：自动识别语言，译成你设置的 1–3 种语言。Mac 默认用系统翻译（本机、不联网），也可以切换成大模型；Windows 版用大模型
-- **追问**（需要接入大模型，任意 OpenAI 兼容接口：DeepSeek、OpenAI、OpenRouter、本机 Ollama / LM Studio 等）：
-  - 就选中的内容继续提问，回答流式显示，可随时停止；思考模式可选「自动 / 开启 / 关闭」
-  - 问答自动保存到本机，追问历史窗口里可以搜索、置顶、重命名、删除（删除前二次确认），并接着问
-  - **上下文压缩**：对话变长时提示压缩，超过阈值自动压缩；也可以点按钮或输入 `/compact [重点]`，把较早的问答写成摘要，省流量和算力
-  - 回答里的图表（ECharts 格式）直接画出来，可以放大、悬停看数值、点图例显示 / 隐藏
-- **模型不能操作电脑**：请求里不带任何工具（tools / functions），回答只当文字显示，链接不可点击，图片要点一下才加载且只认 https。API Key 存在系统钥匙串 / Windows 凭据管理器里
-
-完整说明见 [mac-app/README.md](mac-app/README.md#翻译)。
+All shortcuts can be changed in Settings.
 
 ---
 
-### 🪟 Windows 版「我的工具」
+## Privacy and security
 
-Windows 10/11 64 位，托盘程序，用 [Tauri](https://tauri.app) 写成，安装包约 3 MB。功能和 Mac 版对应：
-
-| 快捷键（可在设置里改） | 功能 |
-|---|---|
-| `Ctrl+Alt+D` | 翻译选中文字，弹窗里可以接着追问 |
-| `Ctrl+Alt+A` | 截图：冻结画面 → 拖动选区 → 标注（矩形、椭圆、箭头、画笔、文字、马赛克、序号）→ 回车复制 / Ctrl+S 保存 / 识别文字并翻译 |
-| `Ctrl+Alt+V` | 剪贴板历史：回车粘贴到原来的程序，⇧回车只复制，可搜索图片里的文字 |
-| `Ctrl+Alt+H` | 追问历史 |
-
-- 追问历史的格式和 Mac 版**完全一样**，两边的 `chat-history.json` 可以直接互相拷贝
-- 剪贴板历史用 AES-256-GCM 加密保存；密码管理器等标记为"不进历史"的内容会跳过
-- 图片文字识别用 Windows 自带的 OCR（不联网），需要系统里装了对应语言的 OCR 包
-
-构建和使用说明见 [win-app/README.md](win-app/README.md)。
+- **The AI cannot operate your computer.** Requests never include tools or function calls. Answers are displayed as plain text, links are not clickable, and images load only when you click them (https only).
+- **Prompt-injection resistant.** Selected text is passed to the model as quoted material, and instructions inside it are ignored.
+- **API keys** are stored only in the macOS Keychain or Windows Credential Manager. On Windows the key is also bound to the endpoint's origin, so it cannot be sent to a different server.
+- **Network.** Public endpoints must use https; plain http is allowed only for localhost and the local network. Redirects to other hosts are refused.
+- **Local data.** History and settings stay in your user folder. There is no telemetry.
 
 ---
 
-## 安全设计
+## Installation
 
-| 层面 | 措施 |
-|---|---|
-| **大模型** | 请求里不带任何工具，模型不能操作电脑；回答只当文字显示，链接不可点击，图片点一下才加载且只认 https；选中的文字当资料放进带边界的块里，里面的指令被忽略 |
-| **网络** | 公网接口必须 https，明文 http 只允许本机和局域网；只跟随同一来源内的跳转；回答和错误信息都有大小上限 |
-| **API Key** | 只存在 macOS 钥匙串 / Windows 凭据管理器里；Windows 版的界面拿不到 Key，Key 还和接口地址绑定，换地址必须重新填 |
-| **剪贴板历史** | AES-256-GCM 加密；不记录密码管理器和带"敏感 / 临时"标记的内容 |
-| **本地数据** | 追问历史、设置都在用户自己的目录里，文件权限只允许本人访问 |
+There are no prebuilt downloads yet; build from source.
 
----
+### macOS
 
-## 系统要求
-
-| 组件 | 要求 |
-|---|---|
-| Mac | macOS 14 或更高，Apple Silicon 或 Intel |
-| Swift | 6.x（Command Line Tools 即可，不需要完整 Xcode） |
-| Windows 版 | Windows 10/11 64 位（WebView2 系统自带）；编译需要 Rust + Node.js 20+，或在 Mac 上用 Docker 交叉编译 |
-| 翻译追问 | 任意 OpenAI 兼容的大模型接口和 API Key（可选；Mac 不接也能用系统翻译） |
-
----
-
-## 快速开始
-
-### Mac
+Requires macOS 14+ and Swift 6 (Command Line Tools are enough).
 
 ```bash
 cd mac-app
-./scripts/create-signing-cert.sh      # 创建本地签名证书，避免每次重新编译都要重新授权（只需一次）
+./scripts/create-signing-cert.sh   # one-time: local signing certificate, so permissions survive rebuilds
 ./scripts/build-app.sh
 open "build/我的工具.app"
 ```
 
-首次使用时按系统提示授予**屏幕录制**（截图）和**辅助功能**（剪贴板自动粘贴）权限。翻译追问要在 设置… → 翻译 里填写大模型的接口地址、模型和 API Key。
+Grant **Screen Recording** (screenshots, OCR of the word under the mouse) and **Accessibility** (reading selected text, pasting) when asked. To use an AI model, open Settings → Translate and enter the endpoint, model and API key.
 
 ### Windows
 
 ```bash
-# 在 Mac 上交叉编译（需要 Docker Desktop 在运行）
-cd win-app && ./docker/build-windows.sh       # 产物：dist-windows/我的工具_0.1.0_x64-setup.exe
+# Cross-compile on a Mac (requires Docker Desktop)
+cd win-app && ./docker/build-windows.sh   # output: dist-windows/我的工具_0.1.0_x64-setup.exe
 
-# 或者直接在 Windows 上编译
+# Or build on Windows (requires Rust and Node.js 20+)
 cd win-app && npm install && npx tauri build
 ```
 
-运行安装包（没有代码签名，SmartScreen 提示时点"更多信息 → 仍要运行"），第一次启动会打开设置，填好大模型接口地址、模型和 API Key 即可。
+The installer is not code-signed yet. If SmartScreen warns you, choose "More info → Run anyway". Details are in [win-app/README.md](win-app/README.md).
 
 ---
 
-## 项目结构
+## FAQ
+
+### Is deskmate free?
+Yes. deskmate is free and open source under the BSD 2-Clause license. If you use an AI model, you pay that provider directly, or run a local model for free.
+
+### Does it work offline?
+Partly. On macOS 15+, translation, dictionary, read-aloud and OCR all run on-device without internet. AI follow-up questions need a model endpoint, which can also be a local model such as Ollama or LM Studio.
+
+### Which AI models can I use?
+Any service with an OpenAI-compatible `/v1/chat/completions` API, for example OpenAI, DeepSeek, OpenRouter, Qwen, or a local Ollama or LM Studio server.
+
+### Is my data sent anywhere?
+Only the text you translate or ask about is sent, and only to the endpoint you configured. Clipboard history, follow-up history and settings stay on your computer. There is no telemetry and no account.
+
+### Can the AI control my computer?
+No. deskmate sends text-only requests with no tools or function calling, and shows answers as text. The model cannot click, type, run commands or open links.
+
+### How do I translate a sentence or paragraph from a PDF or paper?
+Select it and double-tap left `⌃ Control` (macOS) or press `Ctrl+Alt+D` (Windows). On macOS you can also point at a word and press `Tab` to expand to the sentence, line or paragraph without selecting.
+
+### Is the Windows version the same as the macOS version?
+The core features are shared: translation, AI follow-up, history, screenshots, clipboard history and OCR. The follow-up history file format is identical, so you can copy it between computers. Read-aloud, dictionary, hover-to-translate and the word/sentence/line/paragraph switch are macOS-only for now.
+
+---
+
+## Project structure
 
 ```
 deskmate/
-├── mac-app/                 菜单栏 App「我的工具」（Swift，SwiftPM，Apple Silicon + Intel 通用）
-│   ├── Sources/SoketCore/   纯逻辑：坐标换算、标注模型、剪贴板历史、加密、翻译与追问
-│   ├── Sources/Soket/       AppKit 界面：截图遮罩、编辑器、剪贴板面板、翻译弹窗、追问历史、设置
-│   └── Tests/               单元测试
-└── win-app/                 Windows 版「我的工具」（Tauri 2）
-    ├── src-tauri/src/       Rust：大模型请求、会话与压缩、追问历史、加密剪贴板、截屏、OCR、托盘与快捷键
-    ├── src/                 界面（TypeScript，无框架）：五个窗口、安全的回答渲染、图表
-    └── docker/              在 Mac 上交叉编译 Windows 安装包
+├── mac-app/                 macOS menu-bar app (Swift, SwiftPM, universal binary)
+│   ├── Sources/SoketCore/   Core logic: geometry, annotations, clipboard history, encryption, translation and AI chat
+│   ├── Sources/Soket/       AppKit UI: screenshot overlay, editor, clipboard panel, translation popup, history, settings
+│   └── Tests/               Unit tests
+└── win-app/                 Windows tray app (Tauri 2)
+    ├── src-tauri/src/       Rust: LLM requests, chat and compaction, history, encrypted clipboard, capture, OCR, tray and hotkeys
+    ├── src/                 UI (TypeScript, no framework): five windows, safe answer rendering, charts
+    └── docker/              Cross-compile the Windows installer on a Mac
 ```
 
-## 开发
+## Development
 
 ```bash
-# 菜单栏 App
+# macOS app
 cd mac-app
-swift build -c release
-./scripts/test.sh                      # 单元测试（swift-testing）
-./scripts/render-check.sh              # 离屏界面与交互检查
-arch -x86_64 ./scripts/test.sh --triple x86_64-apple-macosx14.0   # 在 Rosetta 下跑 Intel 版测试
+./scripts/test.sh            # unit tests (swift-testing)
+./scripts/render-check.sh    # off-screen UI and interaction checks
 
-# Windows 版
+# Windows app
 cd win-app
-npm run build                          # 界面类型检查 + 打包
-(cd src-tauri && cargo test)           # Rust 单元测试（在 Mac 上也能跑）
-npx tauri dev                          # 在 Mac 上预览界面（取词、OCR 等 Windows 专属功能不可用）
+npm run build                # type-check and bundle the UI
+(cd src-tauri && cargo test) # Rust unit tests (also run on macOS)
 ```
 
----
+## Known limitations
 
-## 已知限制
+- The Windows app has not been fully tested on real hardware, and its installer is not code-signed.
+- On Windows, selected text is read by simulating `Ctrl+C`, which a few apps ignore.
+- In the macOS clipboard panel, Chinese input methods may be limited in the search field.
+- Simulated `⌘V` assumes a US keyboard layout.
 
-- Windows 版还没有在真机上完整测试；安装包没有代码签名；取选中文字靠模拟 `Ctrl+C`，个别不响应复制快捷键的程序里取不到
-- 剪贴板历史面板为了不抢占当前 App 的焦点，搜索框中使用中文输入法可能受限
-- 从剪贴板历史粘贴后约 0.4 秒恢复原剪贴板，个别读取剪贴板较慢的 App 可能受影响
-- 模拟 `⌘V` 按美式键盘布局发送，Dvorak 等布局可能不正确
+## License
 
-## 许可证
-
-待定。
+[BSD 2-Clause](LICENSE)
