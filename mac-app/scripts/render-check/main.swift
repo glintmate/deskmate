@@ -458,10 +458,13 @@ MainActor.assumeIsolated {
         check(r.pixelsWide > 0 && content.frame.size == ClipboardPickerController.panelSize, "picker content renders offscreen \(content.frame.size)")
     }
 
-    // 设置窗口包含 4 个快捷键行且宽度足够
+    // 设置窗口按标签页调整高度："通用"页很矮；"截图"页放得下 4 个快捷键行（没有剪贴板时剪贴板快捷键也在这页）
     let settings = SettingsWindowController()
+    let generalSize = settings.window?.contentView?.frame.size ?? .zero
+    settings.selectedTab = 1
     let size = settings.window?.contentView?.frame.size ?? .zero
-    check(size.width >= 480 && size.height > 200, "settings window sized to fit 4 rows \(size)")
+    check(size.width >= 480 && size.height > 200 && size.height > generalSize.height,
+          "settings: screenshot tab fits 4 hotkey rows \(size), general tab \(generalSize)")
 }
 
 // 12. 选择器：类型筛选、图片行识别文字、⌥↩ / 右键菜单中的识别文字操作
@@ -551,6 +554,7 @@ MainActor.assumeIsolated {
     let coordinator = ClipboardCoordinator()   // 未调用 start()：不访问钥匙串、不轮询剪贴板
     let settings = SettingsWindowController(clipboard: coordinator)
     settings.refreshClipboard()
+    settings.selectedTab = 3   // 通用、截图、翻译、剪贴板
     let size = settings.window?.contentView?.frame.size ?? .zero
     check(settings.agePopup.titleOfSelectedItem == "30 天" && settings.countPopup.titleOfSelectedItem == "500 条"
           && settings.imageSpacePopup.titleOfSelectedItem == "500 MB",
@@ -558,7 +562,16 @@ MainActor.assumeIsolated {
     check(settings.agePopup.itemTitles == ["7 天", "30 天", "90 天", "永久"] && settings.imageSpacePopup.itemTitles == ["200 MB", "500 MB", "1 GB"],
           "settings: popup options")
     check(settings.usageLabel.stringValue == "共 0 条 · 图片 0 MB" && settings.ocrCheckbox.state == .on, "settings: usage + OCR default on")
-    check(size.width >= 480 && size.height > 420, "settings window grows for clipboard section \(size)")
+    // 窗口高度跟着这一页的内容走：最底下的控件也必须完整地在窗口里（没有被裁掉）
+    let content = settings.window?.contentView
+    content?.layoutSubtreeIfNeeded()
+    let controls: [NSView] = [settings.agePopup, settings.countPopup, settings.imageSpacePopup, settings.usageLabel, settings.ocrCheckbox]
+    let clipped = controls.filter { v in
+        guard let content, v.window != nil else { return true }
+        return !content.bounds.contains(v.convert(v.bounds, to: content))
+    }
+    check(size.width >= 480 && size.height > 300 && clipped.isEmpty,
+          "settings: clipboard tab shows all retention controls \(size), clipped \(clipped.count)")
 }
 
 // 14. 真实的 Vision 文字识别（中文 + 英文）
