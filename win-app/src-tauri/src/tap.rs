@@ -120,6 +120,10 @@ mod imp {
                         feed(Input::Up(k.time));
                     }
                 } else if down {
+                    // 诊断：连按到一半被别的键打断（只在半途时记，平时打字不写日志）
+                    if DETECTOR.lock().is_ok_and(|d| d.down_at.is_some() || d.first_up_at.is_some()) {
+                        crate::diag::log(&format!("tap: interrupted by key {:#x}", k.vkCode));
+                    }
                     feed(Input::Interrupt);
                 }
             }
@@ -127,10 +131,33 @@ mod imp {
         unsafe { CallNextHookEx(None, code, wparam, lparam) }
     }
 
+    /// 我们自己的窗口在前台时，低级键盘钩子收不到按键（实测：弹窗拿着焦点时连按 Ctrl、Tab 都不进钩子），
+    /// 所以弹窗页面把收到的按键转过来，喂给同一个检测器。时间用系统开机毫秒数，和钩子里的 k.time 同一个钟。
+    pub fn feed_from_page(code: &str, down: bool) {
+        let target = TARGET.load(Ordering::Relaxed);
+        if target == 0 {
+            return;
+        }
+        let vk = match code {
+            "ControlLeft" => 0xA2,
+            "ControlRight" => 0xA3,
+            _ => 0,
+        };
+        let t = unsafe { windows::Win32::System::SystemInformation::GetTickCount() };
+        if vk == target {
+            feed(if down { Input::Down(t) } else { Input::Up(t) });
+        } else if down {
+            feed(Input::Interrupt);
+        }
+    }
+
     unsafe extern "system" fn mouse(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
         if code >= 0 && TARGET.load(Ordering::Relaxed) != 0 {
             let msg = wparam.0 as u32;
             if msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN || msg == WM_MBUTTONDOWN {
+                if DETECTOR.lock().is_ok_and(|d| d.down_at.is_some() || d.first_up_at.is_some()) {
+                    crate::diag::log("tap: interrupted by mouse button");
+                }
                 feed(Input::Interrupt);
             }
         }
@@ -160,9 +187,10 @@ mod imp {
 mod imp {
     pub fn set_key(_vk: u32) {}
     pub fn start(_vk: u32, _on_tap: impl Fn() + Send + Sync + 'static) {}
+    pub fn feed_from_page(_code: &str, _down: bool) {}
 }
 
-pub use imp::{set_key, start};
+pub use imp::{feed_from_page, set_key, start};
 
 #[cfg(test)]
 mod tests {

@@ -109,6 +109,7 @@ mod tests {
             updated_at: now,
             selection: sel.into(),
             translation: None,
+            context: None,
             source_language: "en".into(),
             target_language: "zh-Hans".into(),
             model: "m".into(),

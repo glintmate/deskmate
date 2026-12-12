@@ -2,6 +2,8 @@ body.page-popup { overflow: hidden; border-radius: 10px; }
 #app { display: flex; flex-direction: column; height: 100vh; padding: 6px 12px 10px; gap: 6px; }
 .popup-head { display: flex; align-items: center; gap: 2px; min-height: 26px; cursor: default; }
 .popup-scroll { overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 6px; }
+/* 内容多了就滚动，不把某一行压扁（原文那行 overflow:hidden，会被压到 0 高，高度计算也就量不到它） */
+.popup-scroll > * { flex-shrink: 0; }
 .popup-source { color: var(--muted); white-space: pre-wrap; max-height: 6.4em; overflow: hidden; overflow-wrap: anywhere; }
 .popup-translation { font-size: 16px; font-weight: 500; white-space: pre-wrap; overflow-wrap: anywhere; }
 .popup-note { color: var(--muted); font-size: 13px; white-space: pre-wrap; }

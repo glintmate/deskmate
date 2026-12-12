@@ -211,7 +211,20 @@ pub const MAX_REPLY_BYTES: usize = 4 * 1024 * 1024;
 /// 错误说明、模型列表最多读多少字节。
 const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
 
+/// 全程共用一个客户端：连接池里的连接可以复用，第二次起不用再握手（经代理时一次握手就要几百毫秒）。
 fn client() -> reqwest::Client {
+    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    CLIENT.get_or_init(build_client).clone()
+}
+
+/// 预热：用户刚连按 Ctrl、页面还在取词时，先和接口建好连接，真正的请求发出时直接复用。
+/// 只发一个不带任何内容的 HEAD 请求，不带密钥，结果不管。
+pub async fn warm(base_url: &str) {
+    let Some(origin) = origin(base_url) else { return };
+    let _ = client().head(origin).timeout(std::time::Duration::from_secs(5)).send().await;
+}
+
+fn build_client() -> reqwest::Client {
     reqwest::Client::builder()
         .connect_timeout(std::time::Duration::from_secs(15))
         // 两次收到数据之间最多等 2 分钟（本机模型首字可能较慢）

@@ -57,7 +57,7 @@ export class ChatController {
       if (!this.live) return; // 压缩期间被停止了
     }
 
-    const job = runLlm({ type: "ask", selection: s.selection, translation: s.translation, history: s.messages, compaction: s.compaction }, (e) => {
+    const job = runLlm({ type: "ask", selection: s.selection, context: s.context, translation: s.translation, history: s.messages, compaction: s.compaction }, (e) => {
       if (!this.live) return;
       if (e.kind === "text") this.live.answer += e.value;
       else if (e.kind === "reasoning") this.live.reasoning += e.value;

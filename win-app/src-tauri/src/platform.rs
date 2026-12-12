@@ -218,6 +218,48 @@ pub fn disable_window_animation(hwnd: *mut std::ffi::c_void) {
     }
 }
 
+/// 把自己的窗口切到最前并拿到键盘。
+/// 直接 SetForegroundWindow 会被系统的"前台锁"拒绝（按键是钩子收到的，不算我们的输入）；
+/// tao 被拒后会模拟按一下 Alt 来"借"前台权限，那个 Alt 会落进用户正在用的程序里
+/// （记事本、Office 会亮出菜单快捷键，再按字母就误触菜单）。这里改用 AttachThreadInput：
+/// 暂时和前台程序共享输入状态，再切前台，不往别人的程序里送任何按键。
+#[cfg(windows)]
+pub fn bring_to_front(hwnd: *mut std::ffi::c_void) -> bool {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+    use windows::Win32::UI::WindowsAndMessaging::{BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId, SetForegroundWindow};
+    unsafe {
+        let ours = HWND(hwnd);
+        let front = GetForegroundWindow();
+        if front == ours {
+            return true;
+        }
+        let me = GetCurrentThreadId();
+        let theirs = GetWindowThreadProcessId(front, None);
+        let attached = theirs != 0 && theirs != me && AttachThreadInput(me, theirs, true).as_bool();
+        let _ = BringWindowToTop(ours);
+        let _ = SetForegroundWindow(ours);
+        if attached {
+            let _ = AttachThreadInput(me, theirs, false);
+        }
+        GetForegroundWindow() == ours
+    }
+}
+
+/// 当前前台窗口的类名（诊断用：谁把焦点拿走了）。
+#[cfg(windows)]
+pub fn foreground_class() -> String {
+    use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetForegroundWindow};
+    let mut buf = [0u16; 128];
+    let n = unsafe { GetClassNameW(GetForegroundWindow(), &mut buf) };
+    String::from_utf16_lossy(&buf[..n.max(0) as usize])
+}
+
+#[cfg(not(windows))]
+pub fn foreground_class() -> String {
+    String::new()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,5 +1,6 @@
 // 翻译弹窗：连按两次 Ctrl（或快捷键）→ 取到选中的文字或鼠标下的词 → 翻译（流式）→ 可以接着追问。
 // 鼠标取词时 Tab 切换 词 / 句 / 行 / 段；翻译词时把所在的句子一起发给模型，帮它判断术语在这里的意思。
+import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { LogicalSize } from "@tauri-apps/api/dpi";
@@ -91,11 +92,22 @@ function showHint(hint: string | null) {
 let cancelTranslate: (() => void) | null = null;
 
 /** 窗口高度跟着内容走（最高 640）。 */
+let lastHeight = 0;
 const fit = () => {
-  const h = Math.min(640, Math.max(120, head.offsetHeight + scroll.scrollHeight + composer.root.offsetHeight + 18));
+  // 窗口里除滚动区以外的部分（标题行、追问框、内边距、间距）= 窗口高 − 滚动区高；
+  // 滚动区要的高度 = 显示出来的每一块的高度 + 块之间的间距（scrollHeight 在内容变少时不会变小，不能用）
+  const shown = Array.from(scroll.children).filter((c) => getComputedStyle(c).display !== "none");
+  const gap = parseFloat(getComputedStyle(scroll).rowGap) || 0;
+  const content = shown.reduce((sum, c) => sum + c.getBoundingClientRect().height, 0) + gap * Math.max(0, shown.length - 1);
+  const h = Math.ceil(Math.min(640, Math.max(120, window.innerHeight - scroll.clientHeight + content)));
+  if (h === lastHeight) return;
+  lastHeight = h;
   void win.setSize(new LogicalSize(440, h));
 };
-new ResizeObserver(fit).observe(app);
+// #app 撑满窗口（100vh），内容变多它自己不会变；所以盯住滚动区里的每一块内容：
+// 译文流式写进来、出错提示、追问记录展开，都会让窗口跟着长高
+const fitObserver = new ResizeObserver(fit);
+for (const part of [app, head, composer.root, ...Array.from(scroll.children)]) fitObserver.observe(part);
 app.addEventListener("composer-resize", fit);
 
 // ── 朗读（和 Mac 一致：空格读原文，⇧空格读译文；英文单词有美 / 英两个发音按钮） ──
@@ -143,6 +155,7 @@ function showTranslateState(text: string | null, context?: string) {
   translation.textContent = "";
   composer.root.hidden = true;
   current = text ? { text, context, reply: null, speech: null } : null;
+  scroll.scrollTop = 0;
   source.hidden = !text;
   manual.hidden = manualHint.hidden = !!text;
   source.textContent = text ?? "";
@@ -162,6 +175,13 @@ function showTranslateState(text: string | null, context?: string) {
   });
   translation.textContent = t("翻译中…");
   translation.classList.add("muted");
+  // 同一段文字、同样的上下文翻过就直接用（Tab 切回"词"、再指一次同一个词时不用再等模型）
+  const key = `${text}\u0000${context ?? ""}`;
+  const cached = translateCache.get(key);
+  if (cached) {
+    showReply(text, cached);
+    return;
+  }
   let streamed = "";
   const job = runLlm({ type: "translate", text, context }, (e) => {
     if (e.kind !== "text") return;
@@ -172,16 +192,11 @@ function showTranslateState(text: string | null, context?: string) {
   cancelTranslate = job.cancel;
   job.done
     .then((reply) => {
-      if (current?.text !== text) return;
-      current.reply = reply;
-      translation.textContent = reply.answer;
-      translation.classList.remove("muted");
-      note.textContent = reply.note ?? "";
-      langLabel.textContent = `${reply.source} → ${reply.target}`;
-      translationRow.hidden = !reply.answer;
-      composer.root.hidden = false;
-      void composer.refreshModel();
-      // 不自动进追问框：空格留给朗读；Tab 或直接打字进入追问框
+      if (reply.answer) {
+        translateCache.set(key, reply);
+        if (translateCache.size > 50) translateCache.delete(translateCache.keys().next().value!);
+      }
+      showReply(text, reply);
     })
     .catch((e) => {
       if (isCancelled(e) || current?.text !== text) return;
@@ -201,11 +216,29 @@ function showError(message: string, retry: () => void) {
   errorBox.replaceChildren(el("div", "popup-error-title", t(a.title)), el("div", "small", t(a.fix)), detail, button);
 }
 
+const translateCache = new Map<string, LlmReply>();
+
+function showReply(text: string, reply: LlmReply) {
+  if (current?.text !== text) return;
+  current.reply = reply;
+  translation.textContent = reply.answer;
+  translation.classList.remove("muted");
+  note.textContent = reply.note ?? "";
+  langLabel.textContent = `${reply.source} → ${reply.target}`;
+  translationRow.hidden = !reply.answer;
+  composer.root.hidden = false;
+  void composer.refreshModel();
+  // 不自动进追问框：空格留给朗读；Tab 或直接打字进入追问框
+}
+
 async function ask(question: string) {
   if (!current) return;
   if (!chat.session) {
     const r = current.reply;
-    chat.setSession(newSession(current.text, r?.answer ?? null, r?.source ?? "", r?.target ?? "", r?.model ?? ""));
+    // 追问给更宽的上下文（取到的最大范围：段 / 行），问题常常要靠前后文才能答准
+    const widest = spans.length ? spans[spans.length - 1].text : undefined;
+    const context = widest && widest !== current.text ? widest : current.context;
+    chat.setSession(newSession(current.text, r?.answer ?? null, r?.source ?? "", r?.target ?? "", r?.model ?? "", context));
   }
   await chat.ask(question);
 }
@@ -264,25 +297,54 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
+// 弹窗拿着焦点时，系统的键盘钩子收不到按键：把按键转给后台的双击检测，
+// 这样指向下一个词再连按 Ctrl 照样能取词（规则和阈值都在后台那一份里）
+document.addEventListener("keydown", (e) => { if (!e.repeat) void invoke("popup_key", { code: e.code, down: true }); }, true);
+document.addEventListener("keyup", (e) => void invoke("popup_key", { code: e.code, down: false }), true);
+document.addEventListener("pointerdown", () => void invoke("popup_key", { code: "mouse", down: true }), true);
+
 // 按钮不抢键盘焦点，免得空格变成"再点一次按钮"
 document.addEventListener("mousedown", (e) => {
   if ((e.target as HTMLElement | null)?.closest("button")) e.preventDefault();
 });
 
 // 点到别的程序时收起；正在打字或已经有追问时保留
+// 刚拿到焦点的一小会儿内又失去焦点，多半是原来的程序把前台抢了回去（不是用户点走的）：切回来，不收起
+let openedAt = 0;
+let refocusCount = 0; // 上限防止和别的窗口来回抢
 void win.onFocusChanged(({ payload: focused }) => {
-  if (!focused && !composer.value && !(chat.session && chat.session.messages.length) && !chat.busy) void hide();
+  if (focused) {
+    openedAt = Date.now();
+    return;
+  }
+  if (Date.now() - openedAt < 600 && refocusCount < 3) {
+    refocusCount++;
+    void invoke("popup_refocus");
+    return;
+  }
+  if (!composer.value && !(chat.session && chat.session.messages.length) && !chat.busy) void hide();
 });
 
-void listen<{ text: string | null; spans: Span[]; hint: string | null }>("popup://open", (e) => {
-  const { text, hint } = e.payload;
-  spans = e.payload.spans ?? [];
+type PopupOpen = { text: string | null; spans: Span[]; hint: string | null };
+
+/** 取走后台放着的内容并显示。收到通知时取；页面刚加载完也取一次（第一次触发时页面可能还没加载完）。 */
+async function takeOpen() {
+  const open = await invoke<PopupOpen | null>("popup_take");
+  if (open) showOpen(open);
+}
+void listen("popup://open", () => void takeOpen());
+void takeOpen();
+
+function showOpen(open: PopupOpen) {
+  refocusCount = 0;
+  const { text, hint } = open;
+  spans = open.spans ?? [];
   scopeIndex = 0;
   renderScopes();
   if (!text) showHint(hint);
   else showTranslateState(text, spans.length ? contextFor(spans, spans[0].scope) : undefined);
   void win.setFocus();
-});
+}
 
 // 对同一段文字再触发一次翻译 = 关闭
 void listen("popup://close", () => void hide());

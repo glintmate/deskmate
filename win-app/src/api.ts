@@ -22,6 +22,8 @@ export interface ChatSession {
   updatedAt: string;
   selection: string;
   translation: string | null;
+  /** 取词时周围的句子 / 段落，追问时一起发给模型 */
+  context?: string;
   sourceLanguage: string;
   targetLanguage: string;
   model: string;
@@ -103,7 +105,7 @@ export interface LlmReply {
 
 export type LlmTask =
   | { type: "translate"; text: string; context?: string }
-  | { type: "ask"; selection: string; translation: string | null; history: ChatMessage[]; compaction?: ChatCompaction }
+  | { type: "ask"; selection: string; context?: string; translation: string | null; history: ChatMessage[]; compaction?: ChatCompaction }
   | { type: "title"; selection: string; question: string; answer: string }
   | { type: "compact"; selection: string; history: ChatMessage[]; previous?: ChatCompaction; focus?: string };
 
@@ -173,7 +175,7 @@ export const api = {
 };
 
 /** 新会话。 */
-export function newSession(selection: string, translation: string | null, source: string, target: string, model: string): ChatSession {
+export function newSession(selection: string, translation: string | null, source: string, target: string, model: string, context?: string): ChatSession {
   const now = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
   return {
     id: crypto.randomUUID(),
@@ -181,6 +183,7 @@ export function newSession(selection: string, translation: string | null, source
     updatedAt: now,
     selection,
     translation,
+    ...(context ? { context } : {}),
     sourceLanguage: source,
     targetLanguage: target,
     model,

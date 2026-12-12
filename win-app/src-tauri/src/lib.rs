@@ -41,6 +41,9 @@ pub struct AppState {
     capture: Mutex<Option<platform::Shot>>,
     /// 翻译弹窗当前显示的原文：对同一段文字再触发一次翻译 = 关闭弹窗。
     popup_text: Mutex<Option<String>>,
+    /// 等弹窗来取的内容。弹窗页面可能还没加载完（刚启动），所以不靠事件把内容推过去，
+    /// 而是放在这里，由页面在收到通知或加载完时自己来取，一份内容只取一次。
+    popup_pending: Mutex<Option<PopupOpen>>,
     /// 本 App 自己写剪贴板后的一小段时间里不记录（避免把自己的操作记进历史）。
     clipboard_quiet_until: Mutex<Instant>,
     shortcuts: Mutex<HashMap<u32, Action>>,
@@ -66,14 +69,27 @@ impl AppState {
 
 // MARK: - 窗口
 
-/// 打开（或调出已有的）某个窗口。
+/// 打开（或调出已有的）某个窗口：没有就先建，然后显示、切到前台、拿到键盘。
 fn show_window(app: &AppHandle, label: &str) -> tauri::Result<tauri::WebviewWindow> {
-    if let Some(w) = app.get_webview_window(label) {
-        let _ = w.unminimize();
-        w.show()?;
-        w.set_focus()?;
-        return Ok(w);
+    let w = match app.get_webview_window(label) {
+        Some(w) => w,
+        None => build_window(app, label)?,
+    };
+    let _ = w.unminimize();
+    w.show()?;
+    // 先自己切到前台：tao 的 set_focus 被拒时会模拟按 Alt，那个 Alt 会落进用户正在用的程序
+    #[cfg(windows)]
+    if let Ok(h) = w.hwnd() {
+        if !platform::bring_to_front(h.0 as *mut std::ffi::c_void) {
+            diag::log(&format!("{label}: could not take foreground"));
+        }
     }
+    w.set_focus()?;
+    Ok(w)
+}
+
+/// 建一个窗口（先不显示）。
+fn build_window(app: &AppHandle, label: &str) -> tauri::Result<tauri::WebviewWindow> {
     let (file, title, w, h) = match label {
         "history" => ("history.html", "追问历史", 900.0, 600.0),
         "settings" => ("settings.html", "设置", 620.0, 640.0),
@@ -84,7 +100,9 @@ fn show_window(app: &AppHandle, label: &str) -> tauri::Result<tauri::WebviewWind
         .title(title)
         .inner_size(w, h)
         .min_inner_size(320.0, 200.0)
-        .visible(false);
+        .visible(false)
+        // 藏着建好时不要抢焦点：不然启动后前台是一个看不见的窗口，用户打的字、连按 Ctrl 都落空
+        .focused(false);
     match label {
         "popup" => {
             b = b.decorations(false).always_on_top(true).skip_taskbar(true).resizable(false).shadow(true);
@@ -100,11 +118,16 @@ fn show_window(app: &AppHandle, label: &str) -> tauri::Result<tauri::WebviewWind
     // 弹窗和剪贴板面板关掉时只是隐藏，下次打开更快；其它窗口直接关闭释放内存
     if label == "popup" || label == "clipboard" {
         let wc = window.clone();
-        window.on_window_event(move |e| {
-            if let WindowEvent::CloseRequested { api, .. } = e {
+        let name = label.to_string();
+        window.on_window_event(move |e| match e {
+            WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();
                 let _ = wc.hide();
             }
+            // 诊断：弹窗什么时候拿到 / 失去焦点（失去焦点会自动收起）
+            WindowEvent::Focused(true) => diag::log(&format!("{name}: focus in")),
+            WindowEvent::Focused(false) => diag::log(&format!("{name}: focus out (now {})", platform::foreground_class())),
+            _ => {}
         });
     }
     Ok(window)
@@ -131,6 +154,7 @@ impl PopupOpen {
 /// 在光标附近显示翻译弹窗，并把要翻译的文字交给它。
 fn show_popup(app: &AppHandle, open: PopupOpen) {
     *app.state::<AppState>().popup_text.lock().unwrap() = open.text.clone();
+    *app.state::<AppState>().popup_pending.lock().unwrap() = Some(open);
     let (cx, cy) = platform::cursor_position();
     let app2 = app.clone();
     let _ = app.run_on_main_thread(move || {
@@ -149,7 +173,7 @@ fn show_popup(app: &AppHandle, open: PopupOpen) {
             }
         }
         let _ = w.set_position(PhysicalPosition::new(x, y));
-        let _ = w.emit("popup://open", open);
+        let _ = w.emit("popup://open", ());
     });
 }
 
@@ -159,6 +183,10 @@ fn show_popup(app: &AppHandle, open: PopupOpen) {
 /// 3. 都没有：弹窗里说明怎么做，不弹一个空输入框让人去点。
 /// 弹窗开着、对同一段文字再触发一次 = 关闭。
 fn start_translate(app: &AppHandle) {
+    let base_url = app.state::<AppState>().settings().llm_base_url;
+    if !base_url.is_empty() {
+        tauri::async_runtime::spawn(async move { llm::warm(&base_url).await });
+    }
     let app = app.clone();
     std::thread::spawn(move || {
         let state = app.state::<AppState>();
@@ -269,6 +297,7 @@ fn build_capture_window(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> 
         .resizable(false)
         .shadow(false)
         .visible(false)
+        .focused(false)
         .build()?;
     #[cfg(windows)]
     if let Ok(hwnd) = win.hwnd() {
@@ -369,7 +398,7 @@ enum LlmTask {
     /// `context`：取词时所在的句子 / 段落，只帮模型判断意思，不翻译。
     Translate { text: String, #[serde(default)] context: Option<String> },
     #[serde(rename_all = "camelCase")]
-    Ask { selection: String, translation: Option<String>, history: Vec<ChatMessage>, compaction: Option<ChatCompaction> },
+    Ask { selection: String, #[serde(default)] context: Option<String>, translation: Option<String>, history: Vec<ChatMessage>, compaction: Option<ChatCompaction> },
     #[serde(rename_all = "camelCase")]
     Title { selection: String, question: String, answer: String },
     #[serde(rename_all = "camelCase")]
@@ -406,8 +435,8 @@ async fn run_task(task: LlmTask, s: Settings, channel: Channel<StreamEvent>) -> 
             reply.target = Some(target);
             (m, Thinking::Off, true)
         }
-        LlmTask::Ask { selection, translation, history, compaction } => (
-            chat::chat_messages(&answer_language, selection, translation.as_deref(), history, compaction.as_ref()),
+        LlmTask::Ask { selection, context, translation, history, compaction } => (
+            chat::chat_messages(&answer_language, selection, context.as_deref(), translation.as_deref(), history, compaction.as_ref()),
             s.thinking,
             true,
         ),
@@ -429,7 +458,13 @@ async fn run_task(task: LlmTask, s: Settings, channel: Channel<StreamEvent>) -> 
             (m, Thinking::Off, false)
         }
     };
+    // 诊断：第一个字多久到（区分"连接 / 排队慢"和"生成慢"）
+    let started = Instant::now();
+    let first_text: Mutex<Option<u128>> = Mutex::new(None);
     let send = |ev: &StreamEvent| {
+        if matches!(ev, StreamEvent::Text(_)) {
+            first_text.lock().unwrap().get_or_insert_with(|| started.elapsed().as_millis());
+        }
         if stream_to_ui {
             let _ = channel.send(ev.clone());
         }
@@ -442,6 +477,9 @@ async fn run_task(task: LlmTask, s: Settings, channel: Channel<StreamEvent>) -> 
         }
         r => r,
     };
+    if let Some(ms) = *first_text.lock().unwrap() {
+        diag::log(&format!("llm first text after {ms} ms"));
+    }
     let (answer, reasoning) = result.map_err(|e| e.to_string())?;
     match task {
         LlmTask::Translate { .. } => {
@@ -494,6 +532,31 @@ async fn llm_run(
         Err(e) if e.is_cancelled() => Err("cancelled".into()),
         Err(e) => Err(e.to_string()),
     }
+}
+
+/// 弹窗取走要显示的内容（没有新内容时为 None）。
+#[tauri::command]
+fn popup_take(state: State<AppState>) -> Option<PopupOpen> {
+    state.popup_pending.lock().unwrap().take()
+}
+
+/// 弹窗刚弹出就被别的窗口抢回焦点时，再切回来一次（不用 tao 的 set_focus，它被拒时会模拟按 Alt）。
+#[tauri::command]
+fn popup_refocus(app: AppHandle) {
+    let Some(w) = app.get_webview_window("popup") else { return };
+    #[cfg(windows)]
+    if let Ok(h) = w.hwnd() {
+        let ok = platform::bring_to_front(h.0 as *mut std::ffi::c_void);
+        diag::log(&format!("popup: refocus {}", if ok { "ok" } else { "refused" }));
+    }
+    #[cfg(not(windows))]
+    let _ = w.set_focus();
+}
+
+/// 弹窗拿着焦点时的按键（钩子收不到），转给双击检测。code 是网页的 KeyboardEvent.code；"mouse" 表示点了鼠标。
+#[tauri::command]
+fn popup_key(code: String, down: bool) {
+    tap::feed_from_page(&code, down);
 }
 
 #[tauri::command]
@@ -943,6 +1006,7 @@ pub fn run() {
                 tasks: Mutex::new(HashMap::new()),
                 capture: Mutex::new(None),
                 popup_text: Mutex::new(None),
+                popup_pending: Mutex::new(None),
                 clipboard_quiet_until: Mutex::new(Instant::now()),
                 shortcuts: Mutex::new(HashMap::new()),
             });
@@ -958,6 +1022,10 @@ pub fn run() {
             tap::start(tap_key, move || run_action(&handle, Action::Translate));
             if let Err(e) = build_capture_window(app.handle()) {
                 eprintln!("截图窗口创建失败：{e}");
+            }
+            // 翻译弹窗也先建好：第一次连按 Ctrl 时不用等页面加载
+            if let Err(e) = build_window(app.handle(), "popup") {
+                eprintln!("翻译弹窗创建失败：{e}");
             }
             // 第一次运行（还没设置大模型）：打开设置
             if app.state::<AppState>().settings().llm_base_url.is_empty() {
@@ -976,6 +1044,9 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            popup_take,
+            popup_refocus,
+            popup_key,
             get_settings,
             save_settings,
             set_api_key,
