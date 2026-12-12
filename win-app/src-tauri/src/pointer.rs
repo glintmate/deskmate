@@ -8,10 +8,18 @@
 
 use crate::lookup::Span;
 
+/// 取到的文字和它周围的上下文（所在段落连同前后各一段），以及是从哪里取到的（"uia" / "ocr"）。
+pub struct Pointed {
+    pub spans: Vec<Span>,
+    pub passage: Option<String>,
+    pub source: &'static str,
+}
+
 /// 前台程序里有没有选中文字（用辅助功能接口问，不用发 Ctrl+C）。
 #[derive(Debug)]
 pub enum Selection {
-    Text(String),
+    /// 选中的文字；程序能给出所在段落时，附带 Tab 可切换的范围（选中 / 句 / 段）和上下文。
+    Text { text: String, spans: Vec<Span>, passage: Option<String> },
     /// 程序支持查询，确实没有选中。
     Empty,
     /// 程序不支持查询：只能发 Ctrl+C 试试。
@@ -20,7 +28,7 @@ pub enum Selection {
 
 #[cfg(windows)]
 mod imp {
-    use super::{Selection, Span};
+    use super::{Pointed, Selection, Span};
     use crate::lookup::{self, OcrWord, Rect};
     use std::ffi::c_void;
     use windows::core::HSTRING;
@@ -63,7 +71,20 @@ mod imp {
                     out.push_str(&t.to_string());
                 }
             }
-            if out.trim().is_empty() { Selection::Empty } else { Selection::Text(out) }
+            if out.trim().is_empty() {
+                return Selection::Empty;
+            }
+            // 只选了一段之内的文字时，顺便取所在的段落：Tab 可以扩大到句、段，翻译和追问也带上上下文
+            let (mut spans, mut passage) = (vec![Span { scope: lookup::Scope::Word, text: out.trim().to_string() }], None);
+            if ranges.Length().unwrap_or(0) == 1 && out.chars().count() <= 3000 {
+                if let Ok(r) = ranges.GetElement(0) {
+                    if let Some((para, offset)) = paragraph_of(&r) {
+                        spans = lookup::spans_for_selection(&out, &para, offset);
+                        passage = passage_around(&r);
+                    }
+                }
+            }
+            Selection::Text { text: out, spans, passage }
         }
     }
 
@@ -124,6 +145,48 @@ mod imp {
         out
     }
 
+    /// 一段文字所在的段落，以及它在段落里的起点（字符位置）。
+    unsafe fn paragraph_of(range: &IUIAutomationTextRange) -> Option<(String, usize)> {
+        unsafe {
+            const MAX: i32 = 20_000;
+            let para = range.Clone().ok()?;
+            para.ExpandToEnclosingUnit(TextUnit_Paragraph).ok()?;
+            let text = para.GetText(MAX).ok()?.to_string();
+            let before = para.Clone().ok()?;
+            before.MoveEndpointByRange(TextPatternRangeEndpoint_End, range, TextPatternRangeEndpoint_Start).ok()?;
+            let before = before.GetText(MAX).ok()?.to_string();
+            if text.encode_utf16().count() >= MAX as usize || before.encode_utf16().count() >= MAX as usize {
+                return None;
+            }
+            Some((text, before.chars().count()))
+        }
+    }
+
+    /// 上下文：所在段落，加上前后最近的非空段落（跳过空行），总长见 lookup::passage。
+    unsafe fn passage_around(range: &IUIAutomationTextRange) -> Option<String> {
+        unsafe {
+            let cur = range.Clone().ok()?;
+            cur.ExpandToEnclosingUnit(TextUnit_Paragraph).ok()?;
+            let cur_text = cur.GetText(6000).ok()?.to_string();
+            let neighbour = |dir: i32| -> Option<String> {
+                let r = cur.Clone().ok()?;
+                for _ in 0..3 {
+                    if r.Move(TextUnit_Paragraph, dir).ok()? == 0 {
+                        return None; // 到头了
+                    }
+                    r.ExpandToEnclosingUnit(TextUnit_Paragraph).ok()?;
+                    let t = r.GetText(4000).ok()?.to_string();
+                    if !t.trim().is_empty() {
+                        return Some(t);
+                    }
+                }
+                None
+            };
+            let (prev, next) = (neighbour(-1), neighbour(1));
+            Some(lookup::passage(prev.as_deref(), &cur_text, next.as_deref()))
+        }
+    }
+
     /// 鼠标下的控件或它往上几层里，支持"取文字"的那个。
     unsafe fn text_pattern(a: &IUIAutomation, el: &IUIAutomationElement) -> Option<IUIAutomationTextPattern> {
         unsafe {
@@ -139,7 +202,7 @@ mod imp {
         }
     }
 
-    fn via_automation(x: i32, y: i32) -> Option<Vec<Span>> {
+    fn via_automation(x: i32, y: i32) -> Option<(Vec<Span>, Option<String>)> {
         unsafe {
             let a = automation()?;
             let pt = POINT { x, y };
@@ -177,7 +240,8 @@ mod imp {
                 l.ExpandToEnclosingUnit(TextUnit_Line).ok()?;
                 Some(l.GetText(3000).ok()?.to_string())
             });
-            lookup::spans_in_context(&context, offset, line, &cjk_word)
+            let spans = lookup::spans_in_context(&context, offset, line, &cjk_word)?;
+            Some((spans, passage_around(&at)))
         }
     }
 
@@ -228,9 +292,11 @@ mod imp {
         Ok(lines)
     }
 
-    /// 鼠标下的文字，以及是从哪里取到的（"uia" / "ocr"）。
-    pub fn spans_at(x: i32, y: i32) -> Option<(Vec<Span>, &'static str)> {
-        via_automation(x, y).map(|s| (s, "uia")).or_else(|| via_ocr(x, y).map(|s| (s, "ocr")))
+    /// 鼠标下的文字（文字识别时没有段落结构，上下文就用识别到的最大范围，由界面决定）。
+    pub fn spans_at(x: i32, y: i32) -> Option<Pointed> {
+        via_automation(x, y)
+            .map(|(spans, passage)| Pointed { spans, passage, source: "uia" })
+            .or_else(|| via_ocr(x, y).map(|spans| Pointed { spans, passage: None, source: "ocr" }))
     }
 
     /// 系统里有没有可用的文字识别语言（没有时提示用户去装语言包）。
@@ -241,14 +307,14 @@ mod imp {
 
 #[cfg(not(windows))]
 mod imp {
-    use super::{Selection, Span};
+    use super::{Pointed, Selection};
     pub fn selection() -> Selection {
         Selection::Unknown
     }
     pub fn foreground_is_terminal() -> bool {
         false
     }
-    pub fn spans_at(_x: i32, _y: i32) -> Option<(Vec<Span>, &'static str)> {
+    pub fn spans_at(_x: i32, _y: i32) -> Option<Pointed> {
         None
     }
     pub fn ocr_available() -> bool {

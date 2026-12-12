@@ -208,6 +208,59 @@ pub fn spans_in_context(context: &str, offset: usize, line: Option<String>, cjk_
     Some(ordered(spans))
 }
 
+/// 上下文最多多少字（约 400–500 个 token：多出来的延迟很小，但足够模型看懂这一段在讲什么）。
+pub const PASSAGE_MAX: usize = 1500;
+
+/// 上下文 = 当前段，加上前后各一段（前一段常常是术语的定义处）。总长超了就以当前段为中心截：
+/// 前一段留结尾、后一段留开头。当前段本身超长时只留开头。
+pub fn passage(prev: Option<&str>, cur: &str, next: Option<&str>) -> String {
+    let clean = |t: Option<&str>| t.map(str::trim).filter(|t| !t.is_empty()).map(|t| t.chars().collect::<Vec<char>>());
+    let cur: Vec<char> = cur.trim().chars().take(PASSAGE_MAX).collect();
+    let (prev, next) = (clean(prev), clean(next));
+    let budget = PASSAGE_MAX - cur.len();
+    let (pl, nl) = (prev.as_ref().map_or(0, Vec::len), next.as_ref().map_or(0, Vec::len));
+    // 先各给一半，用不完的让给另一边
+    let take_p = pl.min(budget - nl.min(budget / 2));
+    let take_n = nl.min(budget - take_p);
+    let mut parts: Vec<String> = vec![];
+    if let Some(p) = prev.filter(|_| take_p > 0) {
+        let lead = if take_p < p.len() { "…" } else { "" };
+        parts.push(format!("{lead}{}", p[p.len() - take_p..].iter().collect::<String>()));
+    }
+    parts.push(cur.iter().collect());
+    if let Some(n) = next.filter(|_| take_n > 0) {
+        let tail = if take_n < n.len() { "…" } else { "" };
+        parts.push(format!("{}{tail}", n[..take_n].iter().collect::<String>()));
+    }
+    parts.join("\n\n")
+}
+
+/// 选中文字时也能按 Tab 扩大范围：选中的 → 所在的句 → 所在的段（只列比前一个大的）。
+/// `offset` 是选中内容在段落里的起点（字符位置）。
+pub fn spans_for_selection(selection: &str, paragraph: &str, offset: usize) -> Vec<Span> {
+    let sel = selection.trim();
+    let mut spans = vec![Span { scope: Scope::Word, text: sel.to_string() }];
+    let chars: Vec<char> = paragraph.chars().collect();
+    let sel_len = selection.chars().count();
+    if offset + sel_len > chars.len() || chars[offset..offset + sel_len].iter().collect::<String>() != selection {
+        return spans; // 位置对不上（程序给的段落和选中内容不一致）：只翻译选中的
+    }
+    // 句子要把整个选中内容包进去：从选中开头所在句的起点，到选中结尾所在句的终点
+    let start = sentence_range(&chars, offset).map(|r| r.0);
+    let end = sentence_range(&chars, (offset + sel_len).saturating_sub(1)).map(|r| r.1);
+    if let (Some(lo), Some(hi)) = (start, end) {
+        let s = text(&chars, (lo, hi)).trim().to_string();
+        if s.chars().count() > sel.chars().count() {
+            spans.push(Span { scope: Scope::Sentence, text: s });
+        }
+    }
+    let para = paragraph.trim();
+    if para.chars().count() > spans.last().map_or(0, |s| s.text.chars().count()) {
+        spans.push(Span { scope: Scope::Paragraph, text: para.to_string() });
+    }
+    spans
+}
+
 /// 把多行拼成一段：中日文之间不加空格，其余加一个空格；英文行尾连字符断开的词（gen- / eration）接回去。
 /// 同时给出每行在结果里的起点（字符位置；空行为 None）。
 pub fn join_lines(lines: &[String]) -> (String, Vec<Option<usize>>) {
@@ -458,5 +511,39 @@ mod tests {
         // 没有句号：句、行、段都是"用户界面"，只列一次（排在前面的"句"）
         assert_eq!(spans.len(), 2);
         assert_eq!(spans[1], Span { scope: Scope::Sentence, text: "用户界面".into() });
+    }
+
+    #[test]
+    fn passage_keeps_current_and_trims_neighbours() {
+        assert_eq!(passage(None, " cur ", None), "cur");
+        assert_eq!(passage(Some("prev"), "cur", Some("  ")), "prev\n\ncur");
+        assert_eq!(passage(Some("a"), "b", Some("c")), "a\n\nb\n\nc");
+        // 超长：前一段留结尾，后一段留开头，当前段完整
+        let long = "x".repeat(2000);
+        let p = passage(Some(&long), "CUR", Some(&"y".repeat(2000)));
+        assert!(p.contains("\n\nCUR\n\n"));
+        assert!(p.starts_with('…') && p.ends_with('…'));
+        assert!(p.chars().count() <= PASSAGE_MAX + 10);
+        // 后一段很短：省下的给前一段
+        let p = passage(Some(&long), "CUR", Some("n"));
+        assert_eq!(p.chars().filter(|c| *c == 'x').count(), PASSAGE_MAX - 3 - 1);
+    }
+
+    #[test]
+    fn selection_spans() {
+        let para = "Transformers rely on self-attention. Each attention head learns a relation. The end.";
+        let off = para.find("attention head").unwrap();
+        let spans = spans_for_selection("attention head", para, off);
+        assert_eq!(spans[0].text, "attention head");
+        assert_eq!(spans[1], Span { scope: Scope::Sentence, text: "Each attention head learns a relation.".into() });
+        assert_eq!(spans[2].scope, Scope::Paragraph);
+        // 选中的就是整段：只有一个
+        assert_eq!(spans_for_selection(para, para, 0).len(), 1);
+        // 位置对不上：只翻选中的
+        assert_eq!(spans_for_selection("attention head", para, 0).len(), 1);
+        // 中文
+        let zh = "用户界面的响应速度直接影响体验。第二句。";
+        let spans = spans_for_selection("用户界面", zh, 0);
+        assert_eq!(spans[1].text, "用户界面的响应速度直接影响体验。");
     }
 }

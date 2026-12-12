@@ -31,3 +31,5 @@ body.page-popup { overflow: hidden; border-radius: 10px; }
 .popup-speech-hint .check { display: inline-flex; align-items: center; gap: 4px; }
 .link-button { border: 0; background: transparent; padding: 0; color: var(--accent, #3b6fd8); font-size: 12px; cursor: pointer; }
 .link-button:hover { text-decoration: underline; }
+.context-tag { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 8px; padding: 0 6px; cursor: help; }
+.context-tag[hidden] { display: none; }

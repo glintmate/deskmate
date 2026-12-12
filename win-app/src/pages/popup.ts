@@ -27,7 +27,10 @@ const closeButton = el("button", "icon-button", "✕");
 closeButton.title = t("关闭（Esc）");
 const scopeBar = el("div", "scope-bar");
 scopeBar.title = t("Tab 切换范围");
-head.append(scopeBar, langLabel, el("span", "spacer"), copyButton, historyButton, closeButton);
+// 这次翻译带了上下文：显示一个小标记，悬停看带了哪些文字（让人知道解释是按这一段来的）
+const contextTag = el("span", "context-tag", t("含上下文"));
+contextTag.hidden = true;
+head.append(scopeBar, langLabel, contextTag, el("span", "spacer"), copyButton, historyButton, closeButton);
 
 const scroll = el("div", "popup-scroll");
 const source = el("div", "popup-source");
@@ -67,7 +70,8 @@ function renderScopes() {
   scopeBar.replaceChildren();
   if (spans.length < 2) return;
   spans.forEach((s, i) => {
-    const b = el("button", i === scopeIndex ? "scope-chip active" : "scope-chip", t(SCOPE_NAMES[s.scope]));
+    const name = i === 0 && selected ? "选中" : SCOPE_NAMES[s.scope];
+    const b = el("button", i === scopeIndex ? "scope-chip active" : "scope-chip", t(name));
     b.onclick = () => selectScope(i);
     scopeBar.append(b);
   });
@@ -78,7 +82,7 @@ function selectScope(i: number) {
   scopeIndex = (i + spans.length) % spans.length;
   renderScopes();
   const s = spans[scopeIndex];
-  showTranslateState(s.text, contextFor(spans, s.scope));
+  showTranslateState(s.text, contextFor(spans, s.scope, passage));
 }
 
 /** 没取到文字：说明原因和怎么做；手动输入框作为备选。 */
@@ -214,6 +218,8 @@ function showTranslateState(text: string | null, context?: string) {
   translation.textContent = "";
   composer.root.hidden = true;
   current = text ? { text, context, reply: null, speech: null } : null;
+  contextTag.hidden = !context;
+  contextTag.title = context ? `${t("按这段上下文理解：")}\n${context.slice(0, 600)}${context.length > 600 ? "…" : ""}` : "";
   scroll.scrollTop = 0;
   source.hidden = !text;
   manual.hidden = manualHint.hidden = !!text;
@@ -294,9 +300,10 @@ async function ask(question: string) {
   if (!current) return;
   if (!chat.session) {
     const r = current.reply;
-    // 追问给更宽的上下文（取到的最大范围：段 / 行），问题常常要靠前后文才能答准
+    // 追问给最宽的上下文：周围的一两段（没有就取到的最大范围：段 / 行），问题常常要靠前后文才能答准
     const widest = spans.length ? spans[spans.length - 1].text : undefined;
-    const context = widest && widest !== current.text ? widest : current.context;
+    const wide = passage && passage.includes(current.text.trim()) ? passage : widest;
+    const context = wide && wide.trim() !== current.text.trim() ? wide : current.context;
     chat.setSession(newSession(current.text, r?.answer ?? null, r?.source ?? "", r?.target ?? "", r?.model ?? "", context));
   }
   await chat.ask(question);
@@ -384,7 +391,11 @@ void win.onFocusChanged(({ payload: focused }) => {
   if (!composer.value && !(chat.session && chat.session.messages.length) && !chat.busy) void hide();
 });
 
-type PopupOpen = { text: string | null; spans: Span[]; hint: string | null };
+type PopupOpen = { text: string | null; spans: Span[]; hint: string | null; passage: string | null; selected: boolean };
+
+/** 取词 / 选中时周围的上下文（所在段落连同前后各一段），没取到为 null。 */
+let passage: string | null = null;
+let selected = false;
 
 /** 取走后台放着的内容并显示。收到通知时取；页面刚加载完也取一次（第一次触发时页面可能还没加载完）。 */
 async function takeOpen() {
@@ -398,10 +409,12 @@ function showOpen(open: PopupOpen) {
   refocusCount = 0;
   const { text, hint } = open;
   spans = open.spans ?? [];
+  passage = open.passage ?? null;
+  selected = open.selected;
   scopeIndex = 0;
   renderScopes();
   if (!text) showHint(hint);
-  else showTranslateState(text, spans.length ? contextFor(spans, spans[0].scope) : undefined);
+  else showTranslateState(text, contextFor(spans.length ? spans : [{ scope: "word", text }], spans[0]?.scope ?? "word", passage));
   void win.setFocus();
 }
 

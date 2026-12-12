@@ -143,11 +143,15 @@ struct PopupOpen {
     spans: Vec<lookup::Span>,
     /// 没取到文字的原因："noText" / "noOcr"（界面里换成提示语）。
     hint: Option<&'static str>,
+    /// 周围的上下文（所在段落连同前后各一段）：翻译词时让模型按这一段的意思解释，追问时一起发过去。
+    passage: Option<String>,
+    /// 来自选中的文字（第一个范围在界面上叫"选中"而不是"词"）。
+    selected: bool,
 }
 
 impl PopupOpen {
     fn text(text: String) -> Self {
-        Self { text: Some(text), ..Default::default() }
+        Self { text: Some(text), selected: true, ..Default::default() }
     }
 }
 
@@ -214,18 +218,27 @@ fn grab_for_translate(state: &AppState) -> PopupOpen {
     let started = Instant::now();
     let probe = pointer::selection();
     let probe_name = match &probe {
-        Selection::Text(_) => "text",
+        Selection::Text { .. } => "text",
         Selection::Empty => "empty",
         Selection::Unknown => "unknown",
     };
     let terminal = matches!(probe, Selection::Unknown) && pointer::foreground_is_terminal();
+    let ms = |t: Instant| t.elapsed().as_millis();
+    let passage_len = |p: &Option<String>| p.as_ref().map_or(0, |p| p.chars().count());
+    // 辅助功能接口给出的选中：带着所在段落（Tab 扩大范围、上下文）
+    if let Selection::Text { text, spans, passage } = &probe {
+        if !text.trim().is_empty() {
+            let scopes: Vec<String> = spans.iter().map(|s| format!("{:?}:{}", s.scope, s.text.chars().count())).collect();
+            diag::log(&format!("translate: selection via uia [{}] passage {}, {} ms", scopes.join(" "), passage_len(passage), ms(started)));
+            let spans = if spans.len() > 1 { spans.clone() } else { vec![] };
+            return PopupOpen { text: Some(text.clone()), spans, passage: passage.clone(), hint: None, selected: true };
+        }
+    }
     let selected = match probe {
-        Selection::Text(t) => Some(t),
-        Selection::Empty => None,
+        Selection::Text { .. } | Selection::Empty => None,
         Selection::Unknown if terminal => None,
         Selection::Unknown => platform::grab_selection(|| state.quiet_clipboard()),
     };
-    let ms = |t: Instant| t.elapsed().as_millis();
     if let Some(t) = selected.filter(|t| !t.trim().is_empty()) {
         diag::log(&format!("translate: selection via {probe_name}, {} chars, {} ms", t.chars().count(), ms(started)));
         return PopupOpen::text(t);
@@ -233,16 +246,17 @@ fn grab_for_translate(state: &AppState) -> PopupOpen {
     let (x, y) = platform::cursor_position();
     let pointed = Instant::now();
     match pointer::spans_at(x, y) {
-        Some((spans, source)) if !spans.is_empty() => {
+        Some(pointer::Pointed { spans, passage, source }) if !spans.is_empty() => {
             let scopes: Vec<String> = spans.iter().map(|s| format!("{:?}:{}", s.scope, s.text.chars().count())).collect();
             diag::log(&format!(
-                "translate: no selection ({probe_name}{}), pointer via {source} [{}], {} ms (pointer {} ms)",
+                "translate: no selection ({probe_name}{}), pointer via {source} [{}] passage {}, {} ms (pointer {} ms)",
                 if terminal { ", terminal" } else { "" },
                 scopes.join(" "),
+                passage_len(&passage),
                 ms(started),
                 ms(pointed)
             ));
-            PopupOpen { text: Some(spans[0].text.clone()), spans, hint: None }
+            PopupOpen { text: Some(spans[0].text.clone()), spans, passage, hint: None, selected: false }
         }
         _ => {
             let hint = if pointer::ocr_available() { "noText" } else { "noOcr" };
