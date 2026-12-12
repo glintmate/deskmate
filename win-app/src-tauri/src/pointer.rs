@@ -228,8 +228,9 @@ mod imp {
         Ok(lines)
     }
 
-    pub fn spans_at(x: i32, y: i32) -> Option<Vec<Span>> {
-        via_automation(x, y).or_else(|| via_ocr(x, y))
+    /// 鼠标下的文字，以及是从哪里取到的（"uia" / "ocr"）。
+    pub fn spans_at(x: i32, y: i32) -> Option<(Vec<Span>, &'static str)> {
+        via_automation(x, y).map(|s| (s, "uia")).or_else(|| via_ocr(x, y).map(|s| (s, "ocr")))
     }
 
     /// 系统里有没有可用的文字识别语言（没有时提示用户去装语言包）。
@@ -247,7 +248,7 @@ mod imp {
     pub fn foreground_is_terminal() -> bool {
         false
     }
-    pub fn spans_at(_x: i32, _y: i32) -> Option<Vec<Span>> {
+    pub fn spans_at(_x: i32, _y: i32) -> Option<(Vec<Span>, &'static str)> {
         None
     }
     pub fn ocr_available() -> bool {

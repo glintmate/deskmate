@@ -4,6 +4,7 @@
 //! 模型只能写文字：请求里没有任何工具，回答只当文字显示。
 
 mod chat;
+mod diag;
 mod clipboard;
 mod history;
 mod llm;
@@ -182,19 +183,44 @@ fn start_translate(app: &AppHandle) {
 
 fn grab_for_translate(state: &AppState) -> PopupOpen {
     use pointer::Selection;
-    let selected = match pointer::selection() {
+    let started = Instant::now();
+    let probe = pointer::selection();
+    let probe_name = match &probe {
+        Selection::Text(_) => "text",
+        Selection::Empty => "empty",
+        Selection::Unknown => "unknown",
+    };
+    let terminal = matches!(probe, Selection::Unknown) && pointer::foreground_is_terminal();
+    let selected = match probe {
         Selection::Text(t) => Some(t),
         Selection::Empty => None,
-        Selection::Unknown if pointer::foreground_is_terminal() => None,
+        Selection::Unknown if terminal => None,
         Selection::Unknown => platform::grab_selection(|| state.quiet_clipboard()),
     };
+    let ms = |t: Instant| t.elapsed().as_millis();
     if let Some(t) = selected.filter(|t| !t.trim().is_empty()) {
+        diag::log(&format!("translate: selection via {probe_name}, {} chars, {} ms", t.chars().count(), ms(started)));
         return PopupOpen::text(t);
     }
     let (x, y) = platform::cursor_position();
+    let pointed = Instant::now();
     match pointer::spans_at(x, y) {
-        Some(spans) if !spans.is_empty() => PopupOpen { text: Some(spans[0].text.clone()), spans, hint: None },
-        _ => PopupOpen { hint: Some(if pointer::ocr_available() { "noText" } else { "noOcr" }), ..Default::default() },
+        Some((spans, source)) if !spans.is_empty() => {
+            let scopes: Vec<String> = spans.iter().map(|s| format!("{:?}:{}", s.scope, s.text.chars().count())).collect();
+            diag::log(&format!(
+                "translate: no selection ({probe_name}{}), pointer via {source} [{}], {} ms (pointer {} ms)",
+                if terminal { ", terminal" } else { "" },
+                scopes.join(" "),
+                ms(started),
+                ms(pointed)
+            ));
+            PopupOpen { text: Some(spans[0].text.clone()), spans, hint: None }
+        }
+        _ => {
+            let hint = if pointer::ocr_available() { "noText" } else { "noOcr" };
+            diag::log(&format!("translate: nothing ({probe_name}), hint {hint}, {} ms", ms(started)));
+            PopupOpen { hint: Some(hint), ..Default::default() }
+        }
     }
 }
 
@@ -446,10 +472,23 @@ async fn llm_run(
     on_event: Channel<StreamEvent>,
 ) -> Result<LlmReply, String> {
     let s = state.settings();
+    let kind = match &task {
+        LlmTask::Translate { context, .. } => if context.is_some() { "translate+context" } else { "translate" },
+        LlmTask::Ask { .. } => "ask",
+        LlmTask::Title { .. } => "title",
+        LlmTask::Compact { .. } => "compact",
+    };
+    let started = Instant::now();
     let handle = tokio::spawn(run_task(task, s, on_event));
     state.tasks.lock().unwrap().insert(request_id.clone(), handle.abort_handle());
     let out = handle.await;
     state.tasks.lock().unwrap().remove(&request_id);
+    // 诊断日志：只记类型、耗时和错误说明的开头，不记原文和回答
+    match &out {
+        Ok(Ok(_)) => diag::log(&format!("llm {kind}: ok, {} ms", started.elapsed().as_millis())),
+        Ok(Err(e)) => diag::log(&format!("llm {kind}: error after {} ms: {}", started.elapsed().as_millis(), e.chars().take(80).collect::<String>())),
+        Err(_) => {}
+    }
     match out {
         Ok(r) => r,
         Err(e) if e.is_cancelled() => Err("cancelled".into()),
@@ -892,6 +931,8 @@ pub fn run() {
         )
         .setup(|app| {
             let data = app.path().app_data_dir()?;
+            diag::init(data.join("diag.log"));
+            diag::log(&format!("start {}", env!("CARGO_PKG_VERSION")));
             let settings_path = data.join("settings.json");
             let settings = Settings::load(&settings_path);
             app.manage(AppState {
