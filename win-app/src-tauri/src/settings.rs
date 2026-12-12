@@ -27,6 +27,8 @@ pub struct Settings {
     pub clipboard_max_items: usize,
     pub clipboard_ocr: bool,
     pub hotkey_translate: String,
+    /// 连按两次哪个 Ctrl 翻译："leftCtrl" / "rightCtrl" / "off"。
+    pub translate_tap: String,
     pub hotkey_capture: String,
     pub hotkey_clipboard: String,
     pub hotkey_history: String,
@@ -53,6 +55,7 @@ impl Default for Settings {
             clipboard_max_items: 500,
             clipboard_ocr: true,
             hotkey_translate: "Ctrl+Alt+D".into(),
+            translate_tap: "leftCtrl".into(),
             hotkey_capture: "Ctrl+Alt+A".into(),
             hotkey_clipboard: "Ctrl+Alt+V".into(),
             hotkey_history: "Ctrl+Alt+H".into(),
@@ -92,6 +95,9 @@ impl Settings {
         }
         if !["en-US", "en-GB"].contains(&self.speech_accent.as_str()) {
             self.speech_accent = d.speech_accent.clone();
+        }
+        if !["leftCtrl", "rightCtrl", "off"].contains(&self.translate_tap.as_str()) {
+            self.translate_tap = d.translate_tap.clone();
         }
         if !["auto", "zh", "en"].contains(&self.ui_language.as_str()) {
             self.ui_language = d.ui_language;

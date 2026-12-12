@@ -24,7 +24,8 @@ It is built for students, researchers and developers who read papers, documentat
 
 - **Translate anything you select** in any app: papers in PDF readers, web pages, code editors, chat apps.
 - **Translate the word under the mouse** without selecting it, including technical terms such as `Node.js`, `gpt-4o`, `C++` and `state-of-the-art`. Code identifiers are split into words: `getUserName` → get user name.
-- **Switch the scope between word, sentence, line and paragraph** (macOS): press `Tab` in the popup to expand from the word to its sentence, line or paragraph. It also works inside table cells in Excel, Numbers and web tables.
+- **Switch the scope between word, sentence, line and paragraph**: press `Tab` in the popup to expand from the word to its sentence, line or paragraph. On macOS it also works inside table cells in Excel, Numbers and web tables.
+- **Context-aware terms**: when you look up a word, the sentence around it is sent along, so ambiguous terms such as *token*, *kernel* or *attention* are translated in the sense of your field.
 - **Read aloud** the original and the translation with the system's offline voices (`Space` / `⇧Space` in the popup), with US / UK buttons for English words.
 - **Dictionary definitions and phonetics** (macOS): US/UK phonetics for English, pinyin for Chinese, kana for Japanese.
 - **Automatic language detection**, translating into 1–3 target languages you choose.
@@ -59,9 +60,9 @@ It is built for students, researchers and developers who read papers, documentat
 
 | Action | macOS | Windows |
 |---|---|---|
-| Translate selection or word under mouse | Double-tap left `⌃ Control` | `Ctrl+Alt+D` |
+| Translate selection or word under mouse | Double-tap left `⌃ Control` | Double-tap left `Ctrl` (or `Ctrl+Alt+D`) |
 | Hover to translate | Hold `⌥ Option` over a word | — |
-| Switch word / sentence / line / paragraph | `Tab` in the popup | — |
+| Switch word / sentence / line / paragraph | `Tab` in the popup | `Tab` in the popup |
 | Read original / translation aloud | `Space` / `⇧Space` in the popup | `Space` / `Shift+Space` in the popup |
 | Region screenshot | `⌥⇧A` | `Ctrl+Alt+A` |
 | Full-screen / window screenshot | `⌥⇧S` / `⌥⇧W` | — |
@@ -150,10 +151,10 @@ Only the text you translate or ask about is sent, and only to the endpoint you c
 No. glintmate sends text-only requests with no tools or function calling, and shows answers as text. The model cannot click, type, run commands or open links.
 
 ### How do I translate a sentence or paragraph from a PDF or paper?
-Select it and double-tap left `⌃ Control` (macOS) or press `Ctrl+Alt+D` (Windows). On macOS you can also point at a word and press `Tab` to expand to the sentence, line or paragraph without selecting.
+Select it and double-tap left `⌃ Control` (macOS) or left `Ctrl` (Windows). You can also skip selecting: point at a word, double-tap, then press `Tab` in the popup to expand to the sentence, line or paragraph.
 
 ### Is the Windows version the same as the macOS version?
-The core features are shared: translation, AI follow-up, history, screenshots, clipboard history and OCR. The follow-up history file format is identical, so you can copy it between computers. Read-aloud works on both. Dictionary definitions, hover-to-translate and the word/sentence/line/paragraph switch are macOS-only for now.
+The core features are shared: translation, AI follow-up, history, screenshots, clipboard history and OCR. The follow-up history file format is identical, so you can copy it between computers. Read-aloud, translating the word under the mouse and the word/sentence/line/paragraph switch work on both. Dictionary definitions and hover-to-translate are macOS-only for now.
 
 ---
 

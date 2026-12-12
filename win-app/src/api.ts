@@ -55,6 +55,8 @@ export interface Settings {
   clipboardMaxItems: number;
   clipboardOcr: boolean;
   hotkeyTranslate: string;
+  /** 连按两次哪个 Ctrl 翻译："leftCtrl" / "rightCtrl" / "off"。 */
+  translateTap: string;
   hotkeyCapture: string;
   hotkeyClipboard: string;
   hotkeyHistory: string;
@@ -100,7 +102,7 @@ export interface LlmReply {
 }
 
 export type LlmTask =
-  | { type: "translate"; text: string }
+  | { type: "translate"; text: string; context?: string }
   | { type: "ask"; selection: string; translation: string | null; history: ChatMessage[]; compaction?: ChatCompaction }
   | { type: "title"; selection: string; question: string; answer: string }
   | { type: "compact"; selection: string; history: ChatMessage[]; previous?: ChatCompaction; focus?: string };

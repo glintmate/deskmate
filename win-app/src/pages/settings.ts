@@ -200,7 +200,15 @@ async function main() {
 
   // ── 快捷键 ──
   const hk = section(t("快捷键"));
-  const hTranslate = field(hk, t("翻译选中文字"), hotkeyInput(s.hotkeyTranslate)) as HTMLInputElement;
+  const tap = el("select");
+  for (const [v, l] of [["leftCtrl", t("连按两次左 Ctrl")], ["rightCtrl", t("连按两次右 Ctrl")], ["off", t("关闭")]]) {
+    const o = el("option", undefined, l);
+    o.value = v;
+    tap.append(o);
+  }
+  tap.value = s.translateTap;
+  field(hk, t("翻译"), tap, t("有选中的文字就翻译它，否则翻译鼠标下的词；弹窗里按 Tab 切换 词 / 句 / 行 / 段。"));
+  const hTranslate = field(hk, t("翻译（快捷键）"), hotkeyInput(s.hotkeyTranslate)) as HTMLInputElement;
   const hCapture = field(hk, t("截图"), hotkeyInput(s.hotkeyCapture)) as HTMLInputElement;
   const hClipboard = field(hk, t("剪贴板历史"), hotkeyInput(s.hotkeyClipboard)) as HTMLInputElement;
   const hHistory = field(hk, t("追问历史"), hotkeyInput(s.hotkeyHistory)) as HTMLInputElement;
@@ -234,6 +242,7 @@ async function main() {
       clipboardMaxItems: Math.max(20, Number(maxItems.value) || 500),
       clipboardOcr: ocr.checked,
       hotkeyTranslate: hTranslate.value,
+      translateTap: tap.value,
       hotkeyCapture: hCapture.value,
       hotkeyClipboard: hClipboard.value,
       hotkeyHistory: hHistory.value,

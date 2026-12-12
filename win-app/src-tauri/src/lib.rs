@@ -7,9 +7,12 @@ mod chat;
 mod clipboard;
 mod history;
 mod llm;
+mod lookup;
+mod pointer;
 mod platform;
 mod settings;
 mod speech;
+mod tap;
 
 use chat::{ChatCompaction, ChatMessage, ChatSession, Level};
 use clipboard::{ClipItem, ClipboardStore};
@@ -35,6 +38,8 @@ pub struct AppState {
     clipboard: Mutex<ClipboardStore>,
     tasks: Mutex<HashMap<String, tokio::task::AbortHandle>>,
     capture: Mutex<Option<platform::Shot>>,
+    /// 翻译弹窗当前显示的原文：对同一段文字再触发一次翻译 = 关闭弹窗。
+    popup_text: Mutex<Option<String>>,
     /// 本 App 自己写剪贴板后的一小段时间里不记录（避免把自己的操作记进历史）。
     clipboard_quiet_until: Mutex<Instant>,
     shortcuts: Mutex<HashMap<u32, Action>>,
@@ -104,8 +109,27 @@ fn show_window(app: &AppHandle, label: &str) -> tauri::Result<tauri::WebviewWind
     Ok(window)
 }
 
+/// 翻译弹窗要显示的内容。
+#[derive(Serialize, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+struct PopupOpen {
+    /// 要翻译的文字；None = 没取到。
+    text: Option<String>,
+    /// 鼠标取词时的 词 / 句 / 行 / 段（第一个就是 text），弹窗里按 Tab 切换。
+    spans: Vec<lookup::Span>,
+    /// 没取到文字的原因："noText" / "noOcr"（界面里换成提示语）。
+    hint: Option<&'static str>,
+}
+
+impl PopupOpen {
+    fn text(text: String) -> Self {
+        Self { text: Some(text), ..Default::default() }
+    }
+}
+
 /// 在光标附近显示翻译弹窗，并把要翻译的文字交给它。
-fn show_popup(app: &AppHandle, text: Option<String>) {
+fn show_popup(app: &AppHandle, open: PopupOpen) {
+    *app.state::<AppState>().popup_text.lock().unwrap() = open.text.clone();
     let (cx, cy) = platform::cursor_position();
     let app2 = app.clone();
     let _ = app.run_on_main_thread(move || {
@@ -124,17 +148,54 @@ fn show_popup(app: &AppHandle, text: Option<String>) {
             }
         }
         let _ = w.set_position(PhysicalPosition::new(x, y));
-        let _ = w.emit("popup://open", text);
+        let _ = w.emit("popup://open", open);
     });
 }
 
+/// 触发翻译（连按两次 Ctrl 或快捷键）：
+/// 1. 有选中的文字就翻译它——先问辅助功能接口，几十毫秒；程序不支持时才发 Ctrl+C（命令行窗口里不发，那里是"中断"）；
+/// 2. 没有选中：取鼠标下的词（连同所在的句、行、段，弹窗里 Tab 切换）；
+/// 3. 都没有：弹窗里说明怎么做，不弹一个空输入框让人去点。
+/// 弹窗开着、对同一段文字再触发一次 = 关闭。
 fn start_translate(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
         let state = app.state::<AppState>();
-        let text = platform::grab_selection(|| state.quiet_clipboard());
-        show_popup(&app, text);
+        let popup = app.get_webview_window("popup");
+        let was_open = popup.as_ref().is_some_and(|w| w.is_visible().unwrap_or(false));
+        if let (true, Some(w)) = (was_open, &popup) {
+            // 先藏起来：取词时不能取到弹窗自己，焦点也要回到原来的程序
+            let _ = w.hide();
+            std::thread::sleep(Duration::from_millis(80));
+        }
+        let open = grab_for_translate(&state);
+        if was_open && open.text.is_some() && *state.popup_text.lock().unwrap() == open.text {
+            if let Some(w) = &popup {
+                let _ = w.emit("popup://close", ());
+            }
+            *state.popup_text.lock().unwrap() = None;
+            return;
+        }
+        show_popup(&app, open);
     });
+}
+
+fn grab_for_translate(state: &AppState) -> PopupOpen {
+    use pointer::Selection;
+    let selected = match pointer::selection() {
+        Selection::Text(t) => Some(t),
+        Selection::Empty => None,
+        Selection::Unknown if pointer::foreground_is_terminal() => None,
+        Selection::Unknown => platform::grab_selection(|| state.quiet_clipboard()),
+    };
+    if let Some(t) = selected.filter(|t| !t.trim().is_empty()) {
+        return PopupOpen::text(t);
+    }
+    let (x, y) = platform::cursor_position();
+    match pointer::spans_at(x, y) {
+        Some(spans) if !spans.is_empty() => PopupOpen { text: Some(spans[0].text.clone()), spans, hint: None },
+        _ => PopupOpen { hint: Some(if pointer::ocr_available() { "noText" } else { "noOcr" }), ..Default::default() },
+    }
 }
 
 fn start_capture(app: &AppHandle) {
@@ -254,6 +315,7 @@ fn save_settings(app: AppHandle, state: State<AppState>, settings: Settings) -> 
         return Err("接口地址不正确：公网地址需要 https，http 只允许本机或局域网".into());
     }
     settings.save(&state.settings_path)?;
+    tap::set_key(tap::key_code(&settings.translate_tap));
     *state.settings.lock().unwrap() = settings;
     let failed = register_shortcuts(&app);
     let _ = app.emit("settings://changed", ());
@@ -278,7 +340,8 @@ async fn list_models(state: State<'_, AppState>, base_url: Option<String>) -> Re
 #[serde(tag = "type", rename_all = "camelCase")]
 enum LlmTask {
     #[serde(rename_all = "camelCase")]
-    Translate { text: String },
+    /// `context`：取词时所在的句子 / 段落，只帮模型判断意思，不翻译。
+    Translate { text: String, #[serde(default)] context: Option<String> },
     #[serde(rename_all = "camelCase")]
     Ask { selection: String, translation: Option<String>, history: Vec<ChatMessage>, compaction: Option<ChatCompaction> },
     #[serde(rename_all = "camelCase")]
@@ -309,10 +372,10 @@ async fn run_task(task: LlmTask, s: Settings, channel: Channel<StreamEvent>) -> 
     let answer_language = s.targets.first().cloned().unwrap_or_else(|| "zh-Hans".into());
     let mut reply = LlmReply { model: s.llm_model.clone(), ..Default::default() };
     let (messages, thinking, stream_to_ui): (Vec<Msg>, Thinking, bool) = match &task {
-        LlmTask::Translate { text } => {
+        LlmTask::Translate { text, context } => {
             let source = chat::guess_language(text).to_string();
             let target = chat::pick_target(&source, &s.targets);
-            let m = chat::translate_messages(text, &source, &target, &s.glossary);
+            let m = chat::translate_messages(text, &source, &target, &s.glossary, context.as_deref());
             reply.source = Some(source);
             reply.target = Some(target);
             (m, Thinking::Off, true)
@@ -720,7 +783,7 @@ fn capture_finish(app: AppHandle, state: State<AppState>, request: Request) -> R
             if text.trim().is_empty() {
                 return Err("没有识别到文字".into());
             }
-            show_popup(&app, Some(text.clone()));
+            show_popup(&app, PopupOpen::text(text.clone()));
             Ok(Some(text))
         }
         _ => {
@@ -759,7 +822,7 @@ fn open_window(app: AppHandle, name: String) -> Result<(), String> {
 /// 翻译一段给定的文字（比如剪贴板历史里的某条）。
 #[tauri::command]
 fn translate_text(app: AppHandle, text: String) {
-    show_popup(&app, Some(text));
+    show_popup(&app, PopupOpen::text(text));
 }
 
 /// 在追问历史里打开某个会话（翻译弹窗里点"历史"）。
@@ -838,6 +901,7 @@ pub fn run() {
                 clipboard: Mutex::new(ClipboardStore::open(data.join("clipboard"))),
                 tasks: Mutex::new(HashMap::new()),
                 capture: Mutex::new(None),
+                popup_text: Mutex::new(None),
                 clipboard_quiet_until: Mutex::new(Instant::now()),
                 shortcuts: Mutex::new(HashMap::new()),
             });
@@ -847,6 +911,10 @@ pub fn run() {
             }
             build_tray(app.handle())?;
             watch_clipboard(app.handle().clone());
+            // 连按两次 Ctrl 翻译（键盘钩子在自己的线程里；触发后和快捷键走同一条路）
+            let handle = app.handle().clone();
+            let tap_key = tap::key_code(&app.state::<AppState>().settings().translate_tap);
+            tap::start(tap_key, move || run_action(&handle, Action::Translate));
             if let Err(e) = build_capture_window(app.handle()) {
                 eprintln!("截图窗口创建失败：{e}");
             }
