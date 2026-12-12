@@ -149,29 +149,45 @@ fn start_capture(app: &AppHandle) {
                 return;
             }
         };
-        let (x, y, w, h, scale) = (shot.x, shot.y, shot.width, shot.height, shot.scale as f64);
+        let (x, y, w, h) = (shot.x, shot.y, shot.width, shot.height);
         *app.state::<AppState>().capture.lock().unwrap() = Some(shot);
         let app2 = app.clone();
         let _ = app.run_on_main_thread(move || {
-            if let Some(old) = app2.get_webview_window("capture") {
-                let _ = old.destroy();
-            }
-            let built = WebviewWindowBuilder::new(&app2, "capture", WebviewUrl::App("capture.html".into()))
-                .title("截图")
-                .decorations(false)
-                .always_on_top(true)
-                .skip_taskbar(true)
-                .resizable(false)
-                .shadow(false)
-                .visible(false)
-                .position(x as f64 / scale, y as f64 / scale)
-                .inner_size(w as f64 / scale, h as f64 / scale)
-                .build();
-            if let Err(e) = built {
-                eprintln!("截图窗口创建失败：{e}");
-            }
+            // 遮罩窗口启动时就建好、一直藏着（见 build_capture_window）；这里只摆到截下的那块显示器上，
+            // 让它画上截图再显示。用物理像素摆位置，多块缩放比例不同的显示器也不会错位。
+            let win = match app2.get_webview_window("capture") {
+                Some(w) => w,
+                None => match build_capture_window(&app2) {
+                    Ok(w) => w,
+                    Err(e) => return eprintln!("截图窗口创建失败：{e}"),
+                },
+            };
+            let _ = win.set_position(PhysicalPosition::new(x, y));
+            let _ = win.set_size(tauri::PhysicalSize::new(w, h));
+            let _ = app2.emit_to("capture", "capture://start", ());
         });
     });
+}
+
+/// 截图遮罩窗口：程序启动时就建好并藏起来。每次截图都新建一个 WebView 要等零点几秒，
+/// 而且 Windows 会给新窗口播放"从下面升起"的动画，看起来像弹出了一个新窗口，而不是画面定格。
+/// 窗口透明：万一显示的瞬间还是上一帧（已清空），看到的也是桌面本身，不会闪黑。
+fn build_capture_window(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
+    let win = WebviewWindowBuilder::new(app, "capture", WebviewUrl::App("capture.html".into()))
+        .title("截图")
+        .decorations(false)
+        .transparent(true)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .shadow(false)
+        .visible(false)
+        .build()?;
+    #[cfg(windows)]
+    if let Ok(hwnd) = win.hwnd() {
+        platform::disable_window_animation(hwnd.0 as *mut std::ffi::c_void);
+    }
+    Ok(win)
 }
 
 fn run_action(app: &AppHandle, action: Action) {
@@ -662,13 +678,15 @@ fn change_token() -> Option<u32> {
 
 #[tauri::command]
 fn capture_image(state: State<AppState>) -> Result<Response, String> {
-    state.capture.lock().unwrap().as_ref().map(|s| Response::new(s.png.clone())).ok_or_else(|| "没有截图".into())
+    state.capture.lock().unwrap().as_ref().map(|s| Response::new(s.rgba.clone())).ok_or_else(|| "没有截图".into())
 }
 
 /// 截图完成：请求体是标注好的 PNG；头 `x-action` 是 copy / save / ocr。
 /// 截图时的窗口位置和光标位置（相对截下的那块显示器），用来像 Mac 版一样"按窗口选"。
 #[derive(Serialize)]
 struct CaptureLayout {
+    width: u32,
+    height: u32,
     windows: Vec<[i32; 4]>,
     cursor: [i32; 2],
 }
@@ -677,7 +695,7 @@ struct CaptureLayout {
 fn capture_layout(state: State<AppState>) -> Result<CaptureLayout, String> {
     let guard = state.capture.lock().unwrap();
     let shot = guard.as_ref().ok_or("没有截图")?;
-    Ok(CaptureLayout { windows: shot.windows.clone(), cursor: shot.cursor })
+    Ok(CaptureLayout { width: shot.width, height: shot.height, windows: shot.windows.clone(), cursor: shot.cursor })
 }
 
 #[tauri::command]
@@ -686,7 +704,7 @@ fn capture_finish(app: AppHandle, state: State<AppState>, request: Request) -> R
     let action = request.headers().get("x-action").and_then(|v| v.to_str().ok()).unwrap_or("copy").to_string();
     *state.capture.lock().unwrap() = None;
     if let Some(w) = app.get_webview_window("capture") {
-        let _ = w.destroy();
+        let _ = w.hide();
     }
     match action.as_str() {
         "save" => {
@@ -724,7 +742,7 @@ fn copy_png(png: &[u8]) -> Result<(), String> {
 fn capture_cancel(app: AppHandle, state: State<AppState>) {
     *state.capture.lock().unwrap() = None;
     if let Some(w) = app.get_webview_window("capture") {
-        let _ = w.destroy();
+        let _ = w.hide();
     }
 }
 
@@ -829,6 +847,9 @@ pub fn run() {
             }
             build_tray(app.handle())?;
             watch_clipboard(app.handle().clone());
+            if let Err(e) = build_capture_window(app.handle()) {
+                eprintln!("截图窗口创建失败：{e}");
+            }
             // 第一次运行（还没设置大模型）：打开设置
             if app.state::<AppState>().settings().llm_base_url.is_empty() {
                 let _ = show_window(app.handle(), "settings");

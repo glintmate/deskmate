@@ -1,5 +1,6 @@
-// 截图：先把当前显示器拍下来铺满全屏 → 拖动选区 → 标注（矩形、椭圆、箭头、画笔、文字、马赛克、序号）
+// 截图：先把当前显示器拍下来铺满全屏 → 点击选窗口或拖动选区 → 标注（矩形、椭圆、箭头、画笔、文字、马赛克、序号）
 // → 复制（回车）/ 保存 / 识别文字并翻译。Esc 取消。
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api } from "../api";
 import { t } from "../i18n";
@@ -17,12 +18,14 @@ type Shape =
 const win = getCurrentWindow();
 const canvas = el("canvas", "capture-canvas");
 const ctx = canvas.getContext("2d")!;
-const hint = el("div", "capture-hint", t("点击选择窗口，或拖动选择区域 · Esc 取消"));
+const hint = el("div", "capture-hint");
 const sizeTag = el("div", "size-tag");
 const toolbar = el("div", "toolbar");
 document.getElementById("app")!.append(canvas, hint, sizeTag, toolbar);
 
 let shot: ImageBitmap;
+/** 正在截图（窗口显示着）。截完窗口只是藏起来，下次再用。 */
+let active = false;
 /** 图片像素 / 界面像素。 */
 let k = 1;
 type Rect = { x: number; y: number; w: number; h: number };
@@ -36,6 +39,7 @@ let tool: Tool = "rect";
 let color = "#ef4444";
 let stroke = 1; // 0 细 1 中 2 粗
 const shapes: Shape[] = [];
+const HINT = t("点击选择窗口，或拖动选择区域 · Esc 取消");
 let drawing: Shape | null = null;
 let nextNumber = 1;
 let mosaicSource: HTMLCanvasElement | null = null;
@@ -263,7 +267,28 @@ function undo() {
   redraw();
 }
 
+/** 这个窗口一直留着反复用：每次截完都回到初始状态，并清空画面（窗口是透明的，下次显示时不会闪出上一张）。 */
+function reset() {
+  active = false;
+  region = null;
+  selecting = null;
+  hover = null;
+  drawing = null;
+  shapes.length = 0;
+  nextNumber = 1;
+  mosaicSource = null;
+  windowRects = [];
+  lastPointer = null;
+  toolbar.hidden = true;
+  sizeTag.hidden = true;
+  hint.hidden = false;
+  hint.textContent = HINT;
+  document.querySelectorAll(".text-input").forEach((n) => n.remove());
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+}
+
 async function cancel() {
+  reset();
   await api.captureCancel();
 }
 
@@ -280,6 +305,7 @@ async function finish(action: "copy" | "save" | "ocr") {
   for (const s of shapes) drawShape(g, s);
   const blob = await new Promise<Blob | null>((res) => out.toBlob(res, "image/png"));
   if (!blob) return;
+  reset();
   try {
     await api.captureFinish(new Uint8Array(await blob.arrayBuffer()), action);
   } catch (e) {
@@ -397,24 +423,42 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
-async function main() {
+// 截图快捷键 → Rust 拍好当前显示器、把这个（藏着的）窗口摆过去 → 发 capture://start → 这里画上截图再显示。
+let generation = 0;
+async function start() {
+  const my = ++generation;
+  let layout;
+  try {
+    layout = await api.captureLayout();
+  } catch {
+    return; // 还没有截图（比如程序刚启动）
+  }
   const buf = await api.captureImage();
-  shot = await createImageBitmap(new Blob([buf], { type: "image/png" }));
+  const bitmap = await createImageBitmap(new ImageData(new Uint8ClampedArray(buf), layout.width, layout.height));
+  if (my !== generation) return; // 又按了一次快捷键，以新的为准
+  reset();
+  shot = bitmap;
   canvas.width = shot.width;
   canvas.height = shot.height;
   k = shot.width / innerWidth;
-  try {
-    const layout = await api.captureLayout();
-    windowRects = layout.windows.map(([x, y, w, h]) => ({ x, y, w, h }));
-    // 一打开就高亮光标下的窗口，不用先动鼠标
-    lastPointer = { x: layout.cursor[0], y: layout.cursor[1] };
-    hover = windowAt(lastPointer);
-  } catch {
-    windowRects = [];
-  }
+  windowRects = layout.windows.map(([x, y, w, h]) => ({ x, y, w, h }));
+  // 一打开就高亮光标下的窗口，不用先动鼠标
+  lastPointer = { x: layout.cursor[0], y: layout.cursor[1] };
+  hover = windowAt(lastPointer);
   redraw();
+  active = true;
   await win.show();
   await win.setFocus();
 }
 
-void main();
+// 窗口挪到别的显示器后尺寸会变：重新算"图片像素 / 界面像素"，选区标签和工具栏跟着摆
+window.onresize = () => {
+  if (!active) return;
+  k = canvas.width / innerWidth;
+  redraw();
+  if (region) placeToolbar();
+};
+
+reset();
+void listen("capture://start", () => void start());
+void start(); // 窗口是截图时才临时建的（启动时没建成）：事件可能比监听早到，自己取一次

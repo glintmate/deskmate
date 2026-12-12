@@ -149,12 +149,14 @@ export const api = {
   clipboardDelete: (id: string) => invoke<void>("clipboard_delete", { id }),
   clipboardClear: () => invoke<void>("clipboard_clear"),
 
+  /** 截图原始像素（RGBA），宽高见 captureLayout。 */
   captureImage: () => invoke<ArrayBuffer>("capture_image"),
   captureFinish: (png: Uint8Array, action: "copy" | "save" | "ocr") =>
     invoke<string | null>("capture_finish", png, { headers: { "x-action": action } }),
   captureCancel: () => invoke<void>("capture_cancel"),
   /** 截图时屏幕上的窗口（x, y, 宽, 高，截图像素，从最上层到最下层）和光标位置。 */
-  captureLayout: () => invoke<{ windows: [number, number, number, number][]; cursor: [number, number] }>("capture_layout"),
+  captureLayout: () =>
+    invoke<{ width: number; height: number; windows: [number, number, number, number][]; cursor: [number, number] }>("capture_layout"),
 
   openWindow: (name: "history" | "settings" | "clipboard") => invoke<void>("open_window", { name }),
   translateText: (text: string) => invoke<void>("translate_text", { text }),

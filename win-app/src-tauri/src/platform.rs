@@ -14,8 +14,8 @@ pub struct Shot {
     pub y: i32,
     pub width: u32,
     pub height: u32,
-    pub scale: f32,
-    pub png: Vec<u8>,
+    /// 原始像素（RGBA，每像素 4 字节）。不压成 PNG：编码一张 2K/4K 截图要几百毫秒，直接给界面画最快。
+    pub rgba: Vec<u8>,
     /// 这块显示器上的窗口（x, y, 宽, 高；相对显示器左上角的物理像素，和截图像素一致），从最上层到最下层。
     pub windows: Vec<[i32; 4]>,
     /// 截图时光标的位置（同样相对显示器）。
@@ -73,8 +73,6 @@ pub fn capture_monitor_at_cursor() -> Result<Shot, String> {
         .ok_or("没有找到显示器")?;
     let image = monitor.capture_image().map_err(|e| format!("截屏失败：{e}"))?;
     let (w, h) = (image.width(), image.height());
-    let mut png = std::io::Cursor::new(Vec::new());
-    image.write_to(&mut png, image::ImageFormat::Png).map_err(|e| e.to_string())?;
     let x = monitor.x().map_err(|e| e.to_string())?;
     let y = monitor.y().map_err(|e| e.to_string())?;
     Ok(Shot {
@@ -82,8 +80,7 @@ pub fn capture_monitor_at_cursor() -> Result<Shot, String> {
         y,
         width: w,
         height: h,
-        scale: monitor.scale_factor().map_err(|e| e.to_string())?,
-        png: png.into_inner(),
+        rgba: image.into_raw(),
         windows: windows_on_monitor(&screen_windows(), x, y, w, h),
         cursor: [cx - x, cy - y],
     })
@@ -203,6 +200,22 @@ pub fn ocr_png(png: &[u8]) -> Result<String, String> {
 #[cfg(not(windows))]
 pub fn ocr_png(_png: &[u8]) -> Result<String, String> {
     Err("文字识别只在 Windows 版里提供".into())
+}
+
+/// 关掉窗口出现 / 消失时的系统动画（Windows 11 会让新窗口从下往上淡入），截图遮罩要"按下快捷键就定格"。
+#[cfg(windows)]
+pub fn disable_window_animation(hwnd: *mut std::ffi::c_void) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_TRANSITIONS_FORCEDISABLED};
+    let off: i32 = 1; // Win32 的 BOOL：TRUE
+    unsafe {
+        let _ = DwmSetWindowAttribute(
+            HWND(hwnd),
+            DWMWA_TRANSITIONS_FORCEDISABLED,
+            &off as *const i32 as *const std::ffi::c_void,
+            std::mem::size_of::<i32>() as u32,
+        );
+    }
 }
 
 #[cfg(test)]

@@ -1,4 +1,4 @@
-html, body { background: #000; overflow: hidden; }
+html, body { background: transparent; overflow: hidden; }
 #app { position: fixed; inset: 0; }
 .capture-canvas { position: absolute; inset: 0; width: 100vw; height: 100vh; cursor: crosshair; }
 .capture-hint { position: absolute; top: 18px; left: 50%; transform: translateX(-50%); background: rgba(0, 0, 0, 0.7); color: #fff; padding: 6px 14px; border-radius: 8px; font-size: 13px; pointer-events: none; }
