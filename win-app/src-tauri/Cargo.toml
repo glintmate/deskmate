@@ -1,6 +1,6 @@
 [package]
 name = "wode-gongju"
-version = "0.0.1"
+version = "0.0.2"
 description = "我的工具（Windows 版）：截图标注、剪贴板历史、划词翻译与追问"
 edition = "2021"
 

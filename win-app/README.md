@@ -17,7 +17,7 @@ Windows 10/11 64 位。功能：翻译 + 追问（含历史、/compact 压缩、
 ```powershell
 cd win-app
 npm install
-npx tauri build          # 产物：src-tauri\target\release\bundle\nsis\我的工具_0.0.1_x64-setup.exe
+npx tauri build          # 产物：src-tauri\target\release\bundle\nsis\我的工具_0.0.2_x64-setup.exe
 ```
 
 开发调试：`npx tauri dev`（改界面会热更新）。
@@ -27,7 +27,7 @@ npx tauri build          # 产物：src-tauri\target\release\bundle\nsis\我的�
 需要 Docker Desktop 在运行：
 
 ```bash
-./docker/build-windows.sh   # 产物：dist-windows/我的工具_0.0.1_x64-setup.exe
+./docker/build-windows.sh   # 产物：dist-windows/我的工具_0.0.2_x64-setup.exe
 ```
 
 - 容器用本机架构（Apple 芯片上是 arm64，不用模拟）；第一次约 5 分钟，之后改代码重编约 30 秒（依赖缓存在 Docker 卷 `wode-gongju-cargo`、`wode-gongju-target` 里）。

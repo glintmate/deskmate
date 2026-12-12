@@ -14,7 +14,7 @@ It is built for students, researchers and developers who read papers, documentat
 | AI models | Any OpenAI-compatible API: OpenAI, DeepSeek, OpenRouter, local Ollama or LM Studio |
 | Data | Stored only on your computer; clipboard history is AES-256-GCM encrypted |
 | Interface languages | English, 简体中文, 日本語, 한국어, Français, Deutsch, Español (macOS) |
-| Status | Early release (0.0.1): the macOS app is ready for daily use; the Windows app is new and not yet fully tested on real hardware |
+| Status | Early release (0.0.2): the macOS app is ready for daily use; the Windows app has been tested on a real Windows 11 PC (translate, read-aloud, follow-ups) |
 
 ---
 
@@ -106,7 +106,7 @@ Grant **Screen Recording** (screenshots, OCR of the word under the mouse) and **
 
 ```bash
 # Cross-compile on a Mac (requires Docker Desktop)
-cd win-app && ./docker/build-windows.sh   # output: dist-windows/我的工具_0.0.1_x64-setup.exe
+cd win-app && ./docker/build-windows.sh   # output: dist-windows/我的工具_0.0.2_x64-setup.exe
 
 # Or build on Windows (requires Rust and Node.js 20+)
 cd win-app && npm install && npx tauri build
