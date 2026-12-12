@@ -5,13 +5,8 @@
 export type Scope = "word" | "sentence" | "line" | "paragraph";
 export type Span = { scope: Scope; text: string };
 
-/**
- * 当前范围翻译时带上的上下文。取到了周围的上下文（所在段落连同前后各一段）就用它，模型能按这一段的意思解释术语；
- * 没有时：词 → 所在的句子（没有就行、段）；句、行 → 所在的段；段 → 不带。上下文不比要翻译的文字大时不带。
- */
-export function contextFor(spans: Span[], scope: Scope, passage?: string | null): string | undefined {
-  const current = spans.find((x) => x.scope === scope)?.text ?? "";
-  if (passage && passage.trim().length > current.trim().length && passage.includes(current.trim())) return passage;
+/** 当前范围翻译时带上的上下文：词 → 所在的句子（没有就行、段）；句、行 → 所在的段；段 → 不带。 */
+export function contextFor(spans: Span[], scope: Scope): string | undefined {
   const find = (...order: Scope[]) => order.map((s) => spans.find((x) => x.scope === s)?.text).find(Boolean);
   if (scope === "word") return find("sentence", "line", "paragraph");
   if (scope === "sentence" || scope === "line") return find("paragraph");

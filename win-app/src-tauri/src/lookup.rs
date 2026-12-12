@@ -208,31 +208,31 @@ pub fn spans_in_context(context: &str, offset: usize, line: Option<String>, cjk_
     Some(ordered(spans))
 }
 
-/// 上下文最多多少字（约 400–500 个 token：多出来的延迟很小，但足够模型看懂这一段在讲什么）。
+/// 上下文最多多少字：三句话通常远小于这个数；超了（极长的句子）就不带前后句。
 pub const PASSAGE_MAX: usize = 1500;
 
-/// 上下文 = 当前段，加上前后各一段（前一段常常是术语的定义处）。总长超了就以当前段为中心截：
-/// 前一段留结尾、后一段留开头。当前段本身超长时只留开头。
-pub fn passage(prev: Option<&str>, cur: &str, next: Option<&str>) -> String {
-    let clean = |t: Option<&str>| t.map(str::trim).filter(|t| !t.is_empty()).map(|t| t.chars().collect::<Vec<char>>());
-    let cur: Vec<char> = cur.trim().chars().take(PASSAGE_MAX).collect();
-    let (prev, next) = (clean(prev), clean(next));
-    let budget = PASSAGE_MAX - cur.len();
-    let (pl, nl) = (prev.as_ref().map_or(0, Vec::len), next.as_ref().map_or(0, Vec::len));
-    // 先各给一半，用不完的让给另一边
-    let take_p = pl.min(budget - nl.min(budget / 2));
-    let take_n = nl.min(budget - take_p);
-    let mut parts: Vec<String> = vec![];
-    if let Some(p) = prev.filter(|_| take_p > 0) {
-        let lead = if take_p < p.len() { "…" } else { "" };
-        parts.push(format!("{lead}{}", p[p.len() - take_p..].iter().collect::<String>()));
+/// 上下文 = 目标所在的句子（选中跨了几句就是这几句），加上前一句和后一句。
+/// `text` 是目标前后的原文（可以跨段：当前句在段首时，前一句在上一段末尾），`lo..hi` 是目标的字符范围。
+/// 没有前后句时就是所在的句子本身（界面会判断它比目标大才带上）。
+pub fn sentence_window(text: &str, lo: usize, hi: usize) -> Option<String> {
+    let chars: Vec<char> = text.chars().collect();
+    if lo >= hi || hi > chars.len() {
+        return None;
     }
-    parts.push(cur.iter().collect());
-    if let Some(n) = next.filter(|_| take_n > 0) {
-        let tail = if take_n < n.len() { "…" } else { "" };
-        parts.push(format!("{}{tail}", n[..take_n].iter().collect::<String>()));
+    let (start, _) = sentence_range(&chars, lo)?;
+    let (_, end) = sentence_range(&chars, hi - 1)?;
+    // 前一句：跳过当前句前面的空白，取那里的句子
+    let before = chars[..start].iter().rposition(|c| !c.is_whitespace());
+    let prev_start = before.and_then(|i| sentence_range(&chars, i)).map_or(start, |r| r.0);
+    // 后一句：跳过当前句后面的空白
+    let after = chars[end..].iter().position(|c| !c.is_whitespace()).map(|i| end + i);
+    let next_end = after.and_then(|i| sentence_range(&chars, i)).map_or(end, |r| r.1);
+    let window: String = chars[prev_start..next_end].iter().collect();
+    if window.chars().count() <= PASSAGE_MAX {
+        return Some(window);
     }
-    parts.join("\n\n")
+    let cur: String = chars[start..end].iter().collect();
+    (cur.chars().count() <= PASSAGE_MAX).then_some(cur)
 }
 
 /// 选中文字时也能按 Tab 扩大范围：选中的 → 所在的句 → 所在的段（只列比前一个大的）。
@@ -514,19 +514,26 @@ mod tests {
     }
 
     #[test]
-    fn passage_keeps_current_and_trims_neighbours() {
-        assert_eq!(passage(None, " cur ", None), "cur");
-        assert_eq!(passage(Some("prev"), "cur", Some("  ")), "prev\n\ncur");
-        assert_eq!(passage(Some("a"), "b", Some("c")), "a\n\nb\n\nc");
-        // 超长：前一段留结尾，后一段留开头，当前段完整
-        let long = "x".repeat(2000);
-        let p = passage(Some(&long), "CUR", Some(&"y".repeat(2000)));
-        assert!(p.contains("\n\nCUR\n\n"));
-        assert!(p.starts_with('…') && p.ends_with('…'));
-        assert!(p.chars().count() <= PASSAGE_MAX + 10);
-        // 后一段很短：省下的给前一段
-        let p = passage(Some(&long), "CUR", Some("n"));
-        assert_eq!(p.chars().filter(|c| *c == 'x').count(), PASSAGE_MAX - 3 - 1);
+    fn sentence_window_takes_one_sentence_each_side() {
+        let t = "One. Two has kernel here. Three. Four.";
+        let k = t.find("kernel").unwrap();
+        assert_eq!(sentence_window(t, k, k + 6).as_deref(), Some("One. Two has kernel here. Three."));
+        // 第一句：没有前一句
+        assert_eq!(sentence_window(t, 0, 3).as_deref(), Some("One. Two has kernel here."));
+        // 跨段：当前句在段首，前一句在上一段末尾
+        let t = "Para one ends here.\n\nKernel starts this one. Next.";
+        assert_eq!(sentence_window(t, 21, 27).as_deref(), Some("Para one ends here.\n\nKernel starts this one. Next."));
+        // 选中跨两句：两句都算当前，再各加一句
+        let t = "A. B c. D e. F.";
+        assert_eq!(sentence_window(t, 3, 10).as_deref(), Some("A. B c. D e. F."));
+        // 中文
+        let t = "第一句。用户界面的响应速度直接影响体验。第三句。第四句。";
+        let k = t.chars().position(|c| c == '用').unwrap();
+        assert_eq!(sentence_window(t, k, k + 4).as_deref(), Some("第一句。用户界面的响应速度直接影响体验。第三句。"));
+        // 极长：只留当前句
+        let long = format!("{}. Kernel. {}.", "x".repeat(2000), "y".repeat(10));
+        let k = long.find("Kernel").unwrap();
+        assert_eq!(sentence_window(&long, k, k + 6).as_deref(), Some("Kernel."));
     }
 
     #[test]

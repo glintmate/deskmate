@@ -8,7 +8,7 @@
 
 use crate::lookup::Span;
 
-/// 取到的文字和它周围的上下文（所在段落连同前后各一段），以及是从哪里取到的（"uia" / "ocr"）。
+/// 取到的文字和它周围的上下文（所在的句子加前后各一句），以及是从哪里取到的（"uia" / "ocr"）。
 pub struct Pointed {
     pub spans: Vec<Span>,
     pub passage: Option<String>,
@@ -80,7 +80,7 @@ mod imp {
                 if let Ok(r) = ranges.GetElement(0) {
                     if let Some((para, offset)) = paragraph_of(&r) {
                         spans = lookup::spans_for_selection(&out, &para, offset);
-                        passage = passage_around(&r);
+                        passage = context_around(&r);
                     }
                 }
             }
@@ -162,12 +162,14 @@ mod imp {
         }
     }
 
-    /// 上下文：所在段落，加上前后最近的非空段落（跳过空行），总长见 lookup::passage。
-    unsafe fn passage_around(range: &IUIAutomationTextRange) -> Option<String> {
+    /// 上下文：目标所在的句子加上前一句、后一句（见 lookup::sentence_window）。
+    /// 前后段落只是取句子的原料：当前句在段首时，前一句在上一段末尾。
+    unsafe fn context_around(target: &IUIAutomationTextRange) -> Option<String> {
         unsafe {
-            let cur = range.Clone().ok()?;
+            let (cur_text, offset) = paragraph_of(target)?;
+            let len = target.GetText(20_000).ok().map_or(0, |t| t.to_string().chars().count()).max(1);
+            let cur = target.Clone().ok()?;
             cur.ExpandToEnclosingUnit(TextUnit_Paragraph).ok()?;
-            let cur_text = cur.GetText(6000).ok()?.to_string();
             let neighbour = |dir: i32| -> Option<String> {
                 let r = cur.Clone().ok()?;
                 for _ in 0..3 {
@@ -182,8 +184,11 @@ mod imp {
                 }
                 None
             };
-            let (prev, next) = (neighbour(-1), neighbour(1));
-            Some(lookup::passage(prev.as_deref(), &cur_text, next.as_deref()))
+            let prev = neighbour(-1).map(|p| format!("{}\n", p.trim_end())).unwrap_or_default();
+            let next = neighbour(1).map(|n| format!("\n{}", n.trim_start())).unwrap_or_default();
+            let raw = format!("{prev}{cur_text}{next}");
+            let lo = prev.chars().count() + offset;
+            lookup::sentence_window(&raw, lo, lo + len)
         }
     }
 
@@ -241,7 +246,7 @@ mod imp {
                 Some(l.GetText(3000).ok()?.to_string())
             });
             let spans = lookup::spans_in_context(&context, offset, line, &cjk_word)?;
-            Some((spans, passage_around(&at)))
+            Some((spans, context_around(&ch)))
         }
     }
 

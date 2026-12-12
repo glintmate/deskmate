@@ -82,7 +82,7 @@ function selectScope(i: number) {
   scopeIndex = (i + spans.length) % spans.length;
   renderScopes();
   const s = spans[scopeIndex];
-  showTranslateState(s.text, contextFor(spans, s.scope, passage));
+  showTranslateState(s.text, contextFor(spans, s.scope));
 }
 
 /** 没取到文字：说明原因和怎么做；手动输入框作为备选。 */
@@ -300,10 +300,9 @@ async function ask(question: string) {
   if (!current) return;
   if (!chat.session) {
     const r = current.reply;
-    // 追问给最宽的上下文：周围的一两段（没有就取到的最大范围：段 / 行），问题常常要靠前后文才能答准
-    const widest = spans.length ? spans[spans.length - 1].text : undefined;
-    const wide = passage && passage.includes(current.text.trim()) ? passage : widest;
-    const context = wide && wide.trim() !== current.text.trim() ? wide : current.context;
+    // 追问带上所在的句子和前后各一句：一词多义时，模型按这里的意思来解释（取不到就用翻译时带的那句）
+    const around = passage && passage.includes(current.text.trim()) ? passage : current.context;
+    const context = around && around.trim() !== current.text.trim() ? around : undefined;
     chat.setSession(newSession(current.text, r?.answer ?? null, r?.source ?? "", r?.target ?? "", r?.model ?? "", context));
   }
   await chat.ask(question);
@@ -393,7 +392,7 @@ void win.onFocusChanged(({ payload: focused }) => {
 
 type PopupOpen = { text: string | null; spans: Span[]; hint: string | null; passage: string | null; selected: boolean };
 
-/** 取词 / 选中时周围的上下文（所在段落连同前后各一段），没取到为 null。 */
+/** 追问用的上下文：所在的句子加前后各一句（一词多义时帮模型判断这里的意思），没取到为 null。 */
 let passage: string | null = null;
 let selected = false;
 
@@ -414,7 +413,7 @@ function showOpen(open: PopupOpen) {
   scopeIndex = 0;
   renderScopes();
   if (!text) showHint(hint);
-  else showTranslateState(text, contextFor(spans.length ? spans : [{ scope: "word", text }], spans[0]?.scope ?? "word", passage));
+  else showTranslateState(text, spans.length ? contextFor(spans, spans[0].scope) : undefined);
   void win.setFocus();
 }
 
