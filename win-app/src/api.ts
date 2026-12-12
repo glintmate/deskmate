@@ -64,6 +64,12 @@ export interface Settings {
   hotkeyHistory: string;
   speechAccent: string;
   speechAutoSpeak: boolean;
+  /** 用大模型服务的朗读接口读（勾选并填了朗读模型才用；3 秒没出声改用系统语音） */
+  speechUseModel: boolean;
+  speechModel: string;
+  speechVoice: string;
+  /** 弹窗里还要不要提示"可以用模型朗读" */
+  speechModelHint: boolean;
   uiLanguage: string;
 }
 
@@ -72,6 +78,8 @@ export interface SpeechSourceInfo {
   language: string;
   isWord: boolean;
   accents: string[];
+  /** 系统里有这种语言的语音（没有时会用别的语言的声音硬读） */
+  hasVoice: boolean;
 }
 
 export interface ClipItem {
@@ -172,6 +180,8 @@ export const api = {
   stopSpeaking: () => invoke<void>("speech_stop"),
   speechSourceInfo: (text: string) => invoke<SpeechSourceInfo>("speech_source_info", { text }),
   openSpeechSettings: () => invoke<void>("speech_open_settings"),
+  /** 用表单里的朗读模型 / 声音试读一句，返回出声用了多少毫秒 */
+  previewModelSpeech: (model: string, voice: string) => invoke<number>("speech_preview", { model, voice }),
 };
 
 /** 新会话。 */

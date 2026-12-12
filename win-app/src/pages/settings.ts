@@ -155,6 +155,38 @@ async function main() {
   autoSpeak.checked = s.speechAutoSpeak;
   field(tr, t("查单词时自动朗读"), autoSpeak);
 
+  // 模型朗读：音质接近 Mac，但要联网、按量计费；只有勾选并填了模型才用，3 秒没出声自动改用系统语音
+  const useModelVoice = el("input");
+  useModelVoice.type = "checkbox";
+  useModelVoice.checked = s.speechUseModel;
+  field(tr, t("用模型朗读（音质更好）"), useModelVoice, t("用上面大模型服务的朗读接口（OpenAI 兼容 /audio/speech），要联网、按量计费。3 秒没出声会自动改用系统语音。"));
+  const voiceModel = el("input");
+  voiceModel.value = s.speechModel;
+  voiceModel.placeholder = "tts-1 / gpt-4o-mini-tts";
+  field(tr, t("朗读模型"), voiceModel);
+  const voiceName = el("input");
+  voiceName.value = s.speechVoice;
+  voiceName.placeholder = "alloy";
+  const preview = el("button", "button", t("试听"));
+  const previewNote = el("span", "muted small");
+  preview.onclick = async (e) => {
+    e.preventDefault();
+    if (!voiceModel.value.trim()) {
+      previewNote.textContent = t("先填朗读模型");
+      return;
+    }
+    previewNote.textContent = t("合成中…");
+    try {
+      const ms = await api.previewModelSpeech(voiceModel.value.trim(), voiceName.value.trim());
+      previewNote.textContent = t("可以用，%s 秒出声", (ms / 1000).toFixed(1));
+    } catch (err) {
+      previewNote.textContent = String(err);
+    }
+  };
+  const voiceRow = el("div", "inline");
+  voiceRow.append(voiceName, preview, previewNote);
+  field(tr, t("朗读声音"), voiceRow);
+
   // ── 追问 ──
   const chat = section(t("追问"));
   const save = el("input");
@@ -248,6 +280,10 @@ async function main() {
       hotkeyHistory: hHistory.value,
       speechAccent: accent.value,
       speechAutoSpeak: autoSpeak.checked,
+      speechUseModel: useModelVoice.checked,
+      speechModel: voiceModel.value.trim(),
+      speechVoice: voiceName.value.trim() || "alloy",
+      speechModelHint: s.speechModelHint && !useModelVoice.checked,
       uiLanguage: ui.value,
     };
     if (!next.targets.length) next.targets = ["zh-Hans"];

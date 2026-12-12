@@ -91,6 +91,8 @@ pub struct SourceInfo {
     pub is_word: bool,
     /// 英文单词可选的口音（只列出系统里有语音的），其它情况为空。
     pub accents: Vec<String>,
+    /// 系统里有没有这种语言的语音（没有时会用默认语音硬读，比如中文声音读英文，弹窗里提示去安装）。
+    pub has_voice: bool,
 }
 
 pub fn source_info(text: &str, voices: &[VoiceInfo]) -> SourceInfo {
@@ -101,7 +103,9 @@ pub fn source_info(text: &str, voices: &[VoiceInfo]) -> SourceInfo {
     } else {
         vec![]
     };
-    SourceInfo { language, is_word: word, accents }
+    let lang = voice_language(&language);
+    let has_voice = voices.iter().any(|v| base(&v.language) == base(&lang));
+    SourceInfo { language, is_word: word, accents, has_voice }
 }
 
 /// 单词读慢一点（和 Mac 一样是正常语速的 85%）。
@@ -120,7 +124,7 @@ mod imp {
     use windows::Media::Core::MediaSource;
     use windows::Media::Playback::MediaPlayer;
     use windows::Media::SpeechSynthesis::{SpeechSynthesizer, VoiceInformation};
-    use windows::Storage::Streams::IRandomAccessStream;
+    use windows::Storage::Streams::{DataWriter, IRandomAccessStream, InMemoryRandomAccessStream};
 
     /// 每次朗读加一；合成完发现已经不是最新的一次（用户又按了别的或关了弹窗），就不播放。
     static GENERATION: AtomicU64 = AtomicU64::new(0);
@@ -138,10 +142,39 @@ mod imp {
         all_voices().map(|v| v.into_iter().map(|(i, _)| i).collect()).unwrap_or_default()
     }
 
-    pub fn speak(text: String, language: String, rate: f64) -> Result<(), String> {
-        let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+    /// 开始新的一次朗读：停掉正在读的，返回这次的编号。
+    pub fn begin() -> u64 {
+        let g = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
         stop_player();
-        // 合成要几百毫秒，放到后台线程，不卡界面
+        g
+    }
+
+    /// 这次朗读是否还是最新的（用户没有又按了别的、也没有关掉）。
+    pub fn is_current(generation: u64) -> bool {
+        GENERATION.load(Ordering::SeqCst) == generation
+    }
+
+    pub fn speak(text: String, language: String, rate: f64) -> Result<(), String> {
+        speak_system(begin(), text, language, rate);
+        Ok(())
+    }
+
+    fn play(generation: u64, stream: &IRandomAccessStream, content_type: &HSTRING) -> windows::core::Result<()> {
+        if !is_current(generation) {
+            return Ok(());
+        }
+        let source = MediaSource::CreateFromStream(stream, content_type)?;
+        let mut guard = PLAYER.lock().unwrap();
+        if guard.is_none() {
+            *guard = Some(MediaPlayer::new()?);
+        }
+        let player = guard.as_ref().unwrap();
+        player.SetSource(&source)?;
+        player.Play()
+    }
+
+    /// 用系统语音读（合成要几百毫秒，放到后台线程，不卡界面）。
+    pub fn speak_system(generation: u64, text: String, language: String, rate: f64) {
         std::thread::spawn(move || {
             let run = || -> windows::core::Result<()> {
                 let synth = SpeechSynthesizer::new()?;
@@ -155,25 +188,26 @@ mod imp {
                 }
                 synth.Options()?.SetSpeakingRate(rate)?;
                 let stream = synth.SynthesizeTextToStreamAsync(&HSTRING::from(text.as_str()))?.get()?;
-                if GENERATION.load(Ordering::SeqCst) != generation {
-                    return Ok(());
-                }
-                let content_type = stream.ContentType()?;
-                let source = MediaSource::CreateFromStream(&stream.cast::<IRandomAccessStream>()?, &content_type)?;
-                let mut guard = PLAYER.lock().unwrap();
-                if guard.is_none() {
-                    *guard = Some(MediaPlayer::new()?);
-                }
-                let player = guard.as_ref().unwrap();
-                player.SetSource(&source)?;
-                player.Play()?;
-                Ok(())
+                play(generation, &stream.cast::<IRandomAccessStream>()?, &stream.ContentType()?)
             };
             if let Err(e) = run() {
                 eprintln!("朗读失败：{e}");
             }
         });
-        Ok(())
+    }
+
+    /// 播放模型合成好的 mp3。
+    pub fn play_audio(generation: u64, bytes: Vec<u8>) -> Result<(), String> {
+        let run = || -> windows::core::Result<()> {
+            let stream = InMemoryRandomAccessStream::new()?;
+            let writer = DataWriter::CreateDataWriter(&stream)?;
+            writer.WriteBytes(&bytes)?;
+            writer.StoreAsync()?.get()?;
+            writer.DetachStream()?;
+            stream.Seek(0)?;
+            play(generation, &stream.cast::<IRandomAccessStream>()?, &HSTRING::from("audio/mpeg"))
+        };
+        run().map_err(|e| format!("播放失败：{e}"))
     }
 
     fn stop_player() {
@@ -183,8 +217,7 @@ mod imp {
     }
 
     pub fn stop() {
-        GENERATION.fetch_add(1, Ordering::SeqCst);
-        stop_player();
+        begin();
     }
 
     /// 打开系统的"语音"设置页，用户可以在那里添加语音（比如英式英语）。
@@ -203,13 +236,23 @@ mod imp {
     pub fn speak(_text: String, _language: String, _rate: f64) -> Result<(), String> {
         Err("朗读只在 Windows 版里提供".into())
     }
+    pub fn begin() -> u64 {
+        0
+    }
+    pub fn is_current(_generation: u64) -> bool {
+        false
+    }
+    pub fn speak_system(_generation: u64, _text: String, _language: String, _rate: f64) {}
+    pub fn play_audio(_generation: u64, _bytes: Vec<u8>) -> Result<(), String> {
+        Err("朗读只在 Windows 版里提供".into())
+    }
     pub fn stop() {}
     pub fn open_settings() -> Result<(), String> {
         Err("只在 Windows 上可用".into())
     }
 }
 
-pub use imp::{open_settings, speak, stop, voices};
+pub use imp::{begin, is_current, open_settings, play_audio, speak, speak_system, stop, voices};
 
 #[cfg(test)]
 mod tests {

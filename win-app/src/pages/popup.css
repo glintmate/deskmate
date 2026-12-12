@@ -25,3 +25,9 @@ body.page-popup { overflow: hidden; border-radius: 10px; }
 .popup-error:empty { display: none; }
 .popup-error-title { font-weight: 600; color: var(--danger); }
 .popup-error .muted { overflow-wrap: anywhere; }
+
+.popup-speech-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--muted); font-size: 12px; }
+.popup-speech-hint:empty { display: none; }
+.popup-speech-hint .check { display: inline-flex; align-items: center; gap: 4px; }
+.link-button { border: 0; background: transparent; padding: 0; color: var(--accent, #3b6fd8); font-size: 12px; cursor: pointer; }
+.link-button:hover { text-decoration: underline; }

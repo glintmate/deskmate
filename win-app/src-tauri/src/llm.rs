@@ -89,6 +89,57 @@ pub fn models_endpoint(base_url: &str) -> Option<String> {
     Some(format!("{}/models", chat.trim_end_matches("/chat/completions")))
 }
 
+/// 朗读地址：`{base}/audio/speech`（OpenAI 兼容的文字转语音接口）。
+pub fn speech_endpoint(base_url: &str) -> Option<String> {
+    let chat = endpoint(base_url)?;
+    Some(format!("{}/audio/speech", chat.trim_end_matches("/chat/completions")))
+}
+
+/// 朗读请求体：只有模型、声音、要读的文字、格式（读单词时加语速）。
+pub fn speech_body(model: &str, voice: &str, input: &str, speed: f64) -> Value {
+    let mut body = json!({ "model": model, "voice": voice, "input": input, "response_format": "mp3" });
+    if (speed - 1.0).abs() > f64::EPSILON {
+        body["speed"] = json!(speed);
+    }
+    body
+}
+
+/// 用大模型服务的朗读接口把文字合成成 mp3。
+pub async fn speech(base_url: &str, api_key: Option<&str>, model: &str, voice: &str, input: &str, speed: f64) -> Result<Vec<u8>, String> {
+    let url = speech_endpoint(base_url).ok_or("接口地址不正确")?;
+    let mut req = client().post(url).json(&speech_body(model, voice, input, speed));
+    if let Some(key) = api_key.filter(|k| !k.is_empty()) {
+        req = req.bearer_auth(key);
+    }
+    let resp = req.send().await.map_err(|e| format!("网络错误：{e}"))?;
+    let status = resp.status().as_u16();
+    if let Some(m) = redirect_error(status) {
+        return Err(m);
+    }
+    if status >= 400 {
+        let body = read_capped(resp, 64 * 1024).await;
+        return Err(describe_status(status, error_detail(&body).as_deref()));
+    }
+    let is_audio = resp.headers().get("content-type").and_then(|v| v.to_str().ok()).is_some_and(|t| t.starts_with("audio/") || t.starts_with("application/octet-stream"));
+    if !is_audio {
+        return Err("服务没有返回音频：这个模型可能不支持朗读".into());
+    }
+    let mut out = Vec::new();
+    let mut s = resp.bytes_stream();
+    while let Some(chunk) = s.next().await {
+        out.extend_from_slice(&chunk.map_err(|e| format!("网络错误：{e}"))?);
+        if out.len() > MAX_AUDIO_BYTES {
+            return Err("音频太大，已停止接收".into());
+        }
+    }
+    if out.is_empty() {
+        return Err("服务返回了空的音频".into());
+    }
+    Ok(out)
+}
+
+const MAX_AUDIO_BYTES: usize = 16 * 1024 * 1024;
+
 /// 解析模型列表：`{"data":[{"id":...}]}`，也兼容 `{"models":[{"name"|"id":...}]}`。去重排序。
 pub fn parse_models(body: &Value) -> Vec<String> {
     let items = body.get("data").or_else(|| body.get("models")).and_then(Value::as_array);
@@ -334,6 +385,16 @@ pub async fn models(base_url: &str, api_key: Option<&str>) -> Result<Vec<String>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn speech_request() {
+        assert_eq!(speech_endpoint("https://api.example.com/v1").as_deref(), Some("https://api.example.com/v1/audio/speech"));
+        assert_eq!(speech_endpoint("http://evil.example.com/v1"), None);
+        let b = speech_body("tts-1", "alloy", "kernel", 1.0);
+        assert!(b.get("speed").is_none());
+        assert!(b.get("tools").is_none());
+        assert_eq!(speech_body("tts-1", "alloy", "kernel", 0.85)["speed"], 0.85);
+    }
 
     #[test]
     fn endpoints() {

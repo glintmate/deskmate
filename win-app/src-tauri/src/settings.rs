@@ -36,6 +36,14 @@ pub struct Settings {
     pub speech_accent: String,
     /// 查到单词时自动朗读一次。
     pub speech_auto_speak: bool,
+    /// 用大模型服务的朗读接口读（音质好，要联网、按量计费）；只有勾选并填了朗读模型才用，3 秒没出声就改用系统语音。
+    pub speech_use_model: bool,
+    /// 朗读模型（OpenAI 兼容 /audio/speech），如 tts-1、gpt-4o-mini-tts。
+    pub speech_model: String,
+    /// 朗读声音，如 alloy。
+    pub speech_voice: String,
+    /// 弹窗里还要不要提示"可以用模型朗读"。
+    pub speech_model_hint: bool,
     /// 界面语言："auto" / "zh" / "en"
     pub ui_language: String,
 }
@@ -61,6 +69,10 @@ impl Default for Settings {
             hotkey_history: "Ctrl+Alt+H".into(),
             speech_accent: "en-US".into(),
             speech_auto_speak: false,
+            speech_use_model: false,
+            speech_model: String::new(),
+            speech_voice: "alloy".into(),
+            speech_model_hint: true,
             ui_language: "auto".into(),
         }
     }

@@ -45,7 +45,9 @@ const note = el("div", "popup-note");
 const trimNote = el("div", "muted small");
 const errorBox = el("div", "popup-error");
 const chatHost = el("div", "popup-chat");
-scroll.append(source, trimNote, sourceSpeak, manualHint, manual, translation, errorBox, translationRow, note, chatHost);
+// 朗读相关的一行提示：缺系统语音 / 可以用模型朗读 / 模型朗读太慢已改用系统语音（一次只显示一条）
+const speechHint = el("div", "popup-speech-hint");
+scroll.append(source, trimNote, sourceSpeak, speechHint, manualHint, manual, translation, errorBox, translationRow, note, chatHost);
 
 const composer = new Composer({ onSend: (q) => void ask(q), onStop: () => chat.stop(), onCompact: () => void chat.compact() }, 5);
 composer.root.classList.add("popup-composer");
@@ -123,9 +125,66 @@ function speakTranslation() {
   if (r?.answer) void api.speak(r.answer, { language: r.target });
 }
 
+const VOICE_LANG: Record<string, string> = { en: "英语", "zh-Hans": "中文", "zh-Hant": "中文", ja: "日语", ko: "韩语", fr: "法语", de: "德语", es: "西班牙语", ru: "俄语" };
+
+function hintLink(label: string, onclick: () => void) {
+  const b = el("button", "link-button", label);
+  b.onclick = onclick;
+  return b;
+}
+
+async function setSpeechSettings(change: Partial<import("../api").Settings>) {
+  const { settings } = await api.getSettings();
+  await api.saveSettings({ ...settings, ...change });
+}
+
+/** 弹窗打开时：缺这种语言的系统语音就提示安装；否则没开模型朗读时提示一次可以开。 */
+async function renderSpeechHint(info: SpeechSourceInfo) {
+  speechHint.replaceChildren();
+  const { settings: s } = await api.getSettings();
+  const modelReady = !!s.llmBaseUrl && !!s.speechModel.trim();
+  const enableModel = hintLink(t("用模型朗读"), () => {
+    if (modelReady) void setSpeechSettings({ speechUseModel: true, speechModelHint: false }).then(() => speechHint.replaceChildren());
+    else void api.openWindow("settings");
+  });
+  if (s.speechUseModel && modelReady) return;
+  if (!info.hasVoice) {
+    const name = t(VOICE_LANG[info.language] ?? info.language);
+    speechHint.append(
+      el("span", undefined, t("系统没装%s语音，现在是别的声音在读。", name)),
+      hintLink(t("安装语音"), () => void api.openSpeechSettings()),
+    );
+    if (s.llmBaseUrl) speechHint.append(el("span", undefined, t("或")), enableModel);
+    return;
+  }
+  if (s.speechModelHint && s.llmBaseUrl) {
+    speechHint.append(
+      el("span", undefined, t("想要更自然的声音？")),
+      enableModel,
+      hintLink(t("不再提示"), () => void setSpeechSettings({ speechModelHint: false }).then(() => speechHint.replaceChildren())),
+    );
+  }
+}
+
+// 模型朗读没在 3 秒内出声（或出错）：后台已经改用系统语音读了，这里说明原因，给个开关直接改回系统语音
+void listen<string>("speech://fallback", ({ payload }) => {
+  if (!current) return;
+  speechHint.replaceChildren();
+  const why = payload === "slow" ? t("模型朗读 3 秒没出声") : t("模型朗读出错：%s", payload.slice(0, 60));
+  const lab = el("label", "check");
+  const cb = el("input");
+  cb.type = "checkbox";
+  cb.checked = true;
+  cb.onchange = () => void setSpeechSettings({ speechUseModel: cb.checked });
+  lab.append(cb, t("用模型朗读"));
+  speechHint.append(el("span", undefined, `${why}，${t("已改用系统语音。")}`), lab);
+});
+
 function renderSourceSpeak(info: SpeechSourceInfo | null) {
   sourceSpeak.replaceChildren();
+  speechHint.replaceChildren();
   if (!info) return;
+  void renderSpeechHint(info);
   if (info.accents.length) {
     for (const accent of info.accents) {
       const name = accent === "en-GB" ? t("英") : t("美");

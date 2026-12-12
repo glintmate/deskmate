@@ -710,25 +710,88 @@ fn clipboard_paste(app: AppHandle, state: State<AppState>, id: Uuid) -> Result<(
 
 /// 朗读。`language` 为空时按文字猜；英文用 `accent`（为空时用设置里的口音）。
 #[tauri::command]
-fn speech_speak(state: State<AppState>, text: String, language: Option<String>, accent: Option<String>, slow: bool) -> Result<(), String> {
+fn speech_speak(app: AppHandle, state: State<AppState>, text: String, language: Option<String>, accent: Option<String>, slow: bool) -> Result<(), String> {
     let text: String = text.trim().chars().take(5000).collect();
     if text.is_empty() {
         return Ok(());
     }
     let lang = language.filter(|l| !l.is_empty()).unwrap_or_else(|| chat::guess_language(&text).to_string());
     let voice_lang = speech::resolve_language(&lang, accent.as_deref(), &state.settings().speech_accent);
-    speech::speak(text, voice_lang, speech::rate(slow))
+    say(&app, &state.settings(), text, voice_lang, speech::rate(slow));
+    Ok(())
 }
 
 /// 查到单词时自动朗读（设置里打开了才读）。
 #[tauri::command]
-fn speech_auto(state: State<AppState>, text: String) -> Result<(), String> {
+fn speech_auto(app: AppHandle, state: State<AppState>, text: String) -> Result<(), String> {
     let s = state.settings();
     if !s.speech_auto_speak || !speech::is_word(&text) {
         return Ok(());
     }
     let lang = chat::guess_language(&text);
-    speech::speak(text.trim().to_string(), speech::resolve_language(lang, None, &s.speech_accent), speech::rate(true))
+    say(&app, &s, text.trim().to_string(), speech::resolve_language(lang, None, &s.speech_accent), speech::rate(true));
+    Ok(())
+}
+
+/// 模型朗读多久没拿到声音就改用系统语音。
+const MODEL_SPEECH_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// 朗读：勾选了模型朗读且配好了就先用模型，3 秒内没拿到声音或出错就改用系统语音，
+/// 并告诉界面原因（弹窗里给一个开关，可以直接改回系统语音）。
+fn say(app: &AppHandle, s: &Settings, text: String, voice_lang: String, rate: f64) {
+    let model = s.speech_model.trim().to_string();
+    if !s.speech_use_model || model.is_empty() || s.llm_base_url.is_empty() {
+        speech::speak(text, voice_lang, rate).ok();
+        return;
+    }
+    let generation = speech::begin();
+    let (base, voice) = (s.llm_base_url.clone(), s.speech_voice.trim().to_string());
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let started = Instant::now();
+        let key = settings::api_key_for(&base);
+        let voice = if voice.is_empty() { "alloy".to_string() } else { voice };
+        let result = tokio::time::timeout(MODEL_SPEECH_TIMEOUT, llm::speech(&base, key.as_deref(), &model, &voice, &text, rate)).await;
+        if !speech::is_current(generation) {
+            return; // 用户已经在读别的 / 关掉了
+        }
+        let failure = match result {
+            Ok(Ok(bytes)) => match speech::play_audio(generation, bytes) {
+                Ok(()) => None,
+                Err(e) => Some(e),
+            },
+            Ok(Err(e)) => Some(e),
+            Err(_) => Some("slow".to_string()),
+        };
+        let ms = started.elapsed().as_millis();
+        match failure {
+            None => diag::log(&format!("speech model: ok, {ms} ms")),
+            Some(reason) => {
+                diag::log(&format!("speech model: fallback after {ms} ms: {}", reason.chars().take(80).collect::<String>()));
+                speech::speak_system(generation, text, voice_lang, rate);
+                let _ = app.emit("speech://fallback", reason);
+            }
+        }
+    });
+}
+
+/// 设置页"试听"：用表单里的朗读模型 / 声音读一句，返回从发请求到能播放用了多少毫秒。
+#[tauri::command]
+async fn speech_preview(state: State<'_, AppState>, model: String, voice: String) -> Result<u64, String> {
+    let s = state.settings();
+    if s.llm_base_url.is_empty() {
+        return Err("先在上面填好大模型的接口地址".into());
+    }
+    let key = settings::api_key_for(&s.llm_base_url);
+    let voice = if voice.trim().is_empty() { "alloy".to_string() } else { voice };
+    let started = Instant::now();
+    let text = "你好，这是朗读测试。Hello, this is a voice test.";
+    let bytes = tokio::time::timeout(Duration::from_secs(15), llm::speech(&s.llm_base_url, key.as_deref(), model.trim(), voice.trim(), text, 1.0))
+        .await
+        .map_err(|_| "15 秒没有返回声音".to_string())??;
+    let ms = started.elapsed().as_millis() as u64;
+    speech::play_audio(speech::begin(), bytes)?;
+    Ok(ms)
 }
 
 #[tauri::command]
@@ -1079,6 +1142,7 @@ pub fn run() {
             speech_speak,
             speech_auto,
             speech_stop,
+            speech_preview,
             speech_source_info,
             speech_open_settings,
         ])
