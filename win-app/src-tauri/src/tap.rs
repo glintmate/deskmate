@@ -77,7 +77,7 @@ mod imp {
     use windows::Win32::Foundation::{HINSTANCE, LPARAM, LRESULT, WPARAM};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::UI::WindowsAndMessaging::{
-        CallNextHookEx, GetMessageW, SetWindowsHookExW, KBDLLHOOKSTRUCT, LLKHF_INJECTED, MSG, WH_KEYBOARD_LL, WH_MOUSE_LL,
+        CallNextHookEx, GetMessageW, SetWindowsHookExW, KBDLLHOOKSTRUCT, MSG, WH_KEYBOARD_LL, WH_MOUSE_LL,
         WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_RBUTTONDOWN, WM_SYSKEYDOWN, WM_SYSKEYUP,
     };
 
@@ -106,8 +106,10 @@ mod imp {
         if code >= 0 {
             let k = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
             let target = TARGET.load(Ordering::Relaxed);
-            // 程序模拟的按键（包括我们自己发的 Ctrl+C）不算
-            if target != 0 && !k.flags.contains(LLKHF_INJECTED) {
+            // 我们自己模拟的按键（取选中文字时发的 Ctrl+C，带 enigo 的标记）不算。
+            // 其它程序模拟的按键要算：用 RustDesk、ToDesk、向日葵等远程控制时，按键都是这样送进来的。
+            let ours = k.dwExtraInfo == enigo::EVENT_MARKER as usize;
+            if target != 0 && !ours {
                 let msg = wparam.0 as u32;
                 let down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
                 let up = msg == WM_KEYUP || msg == WM_SYSKEYUP;
